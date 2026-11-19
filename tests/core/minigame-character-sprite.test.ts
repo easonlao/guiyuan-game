@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHARACTER_ATLAS_FRAMES,
+  drawAnimatedCharacterSprite,
   drawCharacterSprite,
+  HD_ANIM_TIMINGS,
+  P1_HD_ATLAS_SIZE,
+  P2_HD_ATLAS_SIZE,
+  resolveHdAnimRow,
 } from '../../src/minigame/character-sprite.js';
 import { CharacterActionState } from '../../src/minigame/types.js';
 import { CharacterView } from '../../src/minigame/views/character-view.js';
@@ -162,5 +167,46 @@ describe('Character sprite atlas', () => {
     const ctx = new RecordingContext();
     view.render(ctx.asContext());
     expect(ctx.images).toHaveLength(0);
+  });
+});
+
+describe('Dual 5x6 HD animated atlases', () => {
+  it('maps burst state to row 4 and draws the exact cell frame', () => {
+    expect(resolveHdAnimRow('burst')).toBe('burst');
+    expect(HD_ANIM_TIMINGS.P1.burst.row).toBe(4);
+    expect(HD_ANIM_TIMINGS.P2.burst.row).toBe(4);
+
+    const ctx = new RecordingContext();
+    const hdAtlas = {
+      image,
+      width: P1_HD_ATLAS_SIZE.width,
+      height: P1_HD_ATLAS_SIZE.height,
+      cellWidth: P1_HD_ATLAS_SIZE.cellWidth,
+      cellHeight: P1_HD_ATLAS_SIZE.cellHeight,
+    };
+    drawAnimatedCharacterSprite(ctx.asContext(), hdAtlas, 'P1', 'burst', 5, 0, 10, 54, 88, 112);
+    const drawn = ctx.images[0];
+    expect(drawn.sx).toBe(5 * P1_HD_ATLAS_SIZE.cellWidth);
+    expect(drawn.sy).toBe(4 * P1_HD_ATLAS_SIZE.cellHeight);
+    expect(drawn.sw).toBe(P1_HD_ATLAS_SIZE.cellWidth);
+    expect(drawn.sh).toBe(P1_HD_ATLAS_SIZE.cellHeight);
+  });
+
+  it('advances HD frames in CharacterView and falls back cleanly when cleared', () => {
+    const view = new CharacterView({ width: 390, safeTop: 24 });
+    view.setHdAtlas('P2', {
+      image,
+      width: P2_HD_ATLAS_SIZE.width,
+      height: P2_HD_ATLAS_SIZE.height,
+      cellWidth: P2_HD_ATLAS_SIZE.cellWidth,
+      cellHeight: P2_HD_ATLAS_SIZE.cellHeight,
+    });
+    view.setExpression('P2', 'burst', 1.0);
+    view.updateTimers(0.08);
+    const ctx = new RecordingContext();
+    view.render(ctx.asContext());
+    expect(ctx.images).toHaveLength(1);
+    expect(ctx.images[0].sx).toBe(P2_HD_ATLAS_SIZE.cellWidth);
+    expect(ctx.images[0].sy).toBe(4 * P2_HD_ATLAS_SIZE.cellHeight);
   });
 });

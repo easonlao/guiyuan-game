@@ -78,6 +78,7 @@ export function drawPixelCharacter(
   const bob: Record<CharacterActionState, number> = {
     idle: Math.sin(animTick * 0.08) * 2,
     attack: -2,
+    burst: -3,
     cast: Math.sin(animTick * 0.06) * 1.5,
     hurt: 2,
     celebrate: -Math.abs(Math.sin(animTick * 0.12)) * 3,
@@ -527,6 +528,10 @@ export function drawPixelCharacter(
     case 'attack':
       arm(-1, -6.2, 0.2);
       arm(1, 8.8, -2.8);
+      break;
+    case 'burst':
+      arm(-1, -7.2, -2.2);
+      arm(1, 8.8, -3.4);
       break;
     case 'cast':
       arm(-1, -1.1, -2.6);

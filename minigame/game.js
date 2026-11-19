@@ -1750,6 +1750,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     const bob = {
       idle: Math.sin(animTick * 0.08) * 2,
       attack: -2,
+      burst: -3,
       cast: Math.sin(animTick * 0.06) * 1.5,
       hurt: 2,
       celebrate: -Math.abs(Math.sin(animTick * 0.12)) * 3,
@@ -2181,6 +2182,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       case "attack":
         arm(-1, -6.2, 0.2);
         arm(1, 8.8, -2.8);
+        break;
+      case "burst":
+        arm(-1, -7.2, -2.2);
+        arm(1, 8.8, -3.4);
         break;
       case "cast":
         arm(-1, -1.1, -2.6);
@@ -3459,6 +3464,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
     /** Each node owns two independent fish. Element labels sit radially outside each ring's readable silhouette. */
     _drawSeals(ctx) {
+      const ring = buildGenerationRing();
       for (const entry of this._elements) {
         const radius = entry.sealSize;
         const isInner = entry.player === OWN_PLAYER;
@@ -3467,8 +3473,17 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         const labelX = entry.x + dir * Math.cos(entry.angle) * (radius + offset);
         const labelY = entry.y + dir * Math.sin(entry.angle) * (radius + offset);
         ctx.save();
-        drawYinYangFish(ctx, entry.x, entry.y, radius, Polarity.YIN, entry.yin, entry.element);
-        drawYinYangFish(ctx, entry.x, entry.y, radius, Polarity.YANG, entry.yang, entry.element);
+        drawTaijiEnergyOrb(
+          ctx,
+          entry.x,
+          entry.y,
+          radius,
+          entry.yin,
+          entry.yang,
+          entry.element,
+          this._clock,
+          ring.indexOf(entry.element)
+        );
         ctx.fillStyle = THEME.ivory;
         ctx.font = `bold ${Math.round(Math.max(11, radius * 0.5))}px ${THEME.font}`;
         ctx.textAlign = "center";
@@ -3699,6 +3714,274 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
     ctx.restore();
   }
+  const ENERGY_ORB_PALETTE = {
+    [WuXing.WOOD]: {
+      yin: "#145c48",
+      yinRim: "#2da882",
+      yang: "#98f5be",
+      yangRim: "#d9ffea",
+      glow: "#4fd18b"
+    },
+    [WuXing.FIRE]: {
+      yin: "#6b1d2f",
+      yinRim: "#c94b5e",
+      yang: "#ffb36b",
+      yangRim: "#ffe8c2",
+      glow: "#f26d5b"
+    },
+    [WuXing.EARTH]: {
+      yin: "#5e3c16",
+      yinRim: "#b88235",
+      yang: "#ffe07a",
+      yangRim: "#fff5cc",
+      glow: "#d9a74a"
+    },
+    [WuXing.METAL]: {
+      yin: "#394b63",
+      yinRim: "#7f9bbd",
+      yang: "#fff2c6",
+      yangRim: "#ffffff",
+      glow: "#e6d8ad"
+    },
+    [WuXing.WATER]: {
+      yin: "#163d73",
+      yinRim: "#3e88db",
+      yang: "#9ee8ff",
+      yangRim: "#e0f8ff",
+      glow: "#5ca8e6"
+    }
+  };
+  function drawRadialOrbGlow(ctx, x, y, radius, color) {
+    if (typeof ctx.createRadialGradient !== "function") return;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    g.addColorStop(0, "#ffffff");
+    g.addColorStop(0.24, color);
+    g.addColorStop(0.58, withAlpha(color, 0.27));
+    g.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  function traceYinFishLocal(ctx, radius) {
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, -Math.PI / 2, Math.PI / 2, true);
+    ctx.arc(0, radius / 2, radius / 2, Math.PI / 2, -Math.PI / 2, false);
+    ctx.arc(0, -radius / 2, radius / 2, Math.PI / 2, -Math.PI / 2, true);
+    ctx.closePath();
+  }
+  function drawEnergyFishHalf(ctx, radius, isYin, lv, element, clock, pulse) {
+    const pal = ENERGY_ORB_PALETTE[element];
+    const baseColor = isYin ? pal.yin : pal.yang;
+    const rimColor = isYin ? pal.yinRim : pal.yangRim;
+    const eyeY = -radius / 2;
+    ctx.save();
+    if (!isYin) ctx.rotate(Math.PI);
+    traceYinFishLocal(ctx, radius);
+    if (lv === 0) {
+      ctx.save();
+      ctx.clip();
+      if (typeof ctx.createRadialGradient === "function") {
+        const vg = ctx.createRadialGradient(0, eyeY, radius * 0.15, 0, 0, radius);
+        vg.addColorStop(0, "rgba(0, 0, 0, 0)");
+        vg.addColorStop(0.8, "rgba(165, 185, 215, 0.05)");
+        vg.addColorStop(1, "rgba(175, 195, 225, 0.14)");
+        ctx.fillStyle = vg;
+        ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+      }
+      ctx.restore();
+      traceYinFishLocal(ctx, radius);
+      ctx.strokeStyle = "rgba(170, 192, 222, 0.24)";
+      ctx.globalAlpha = 0.85 + 0.15 * pulse;
+      ctx.lineWidth = Math.max(0.85, radius * 0.03);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    if (lv === -1) {
+      const pieces = [
+        {
+          dx: -radius * 0.05,
+          dy: -radius * 0.05,
+          rot: -0.05,
+          poly: [
+            [-1.2, -1.2],
+            [1.2, -1.2],
+            [1.2, -0.18],
+            [-1.2, -0.04]
+          ]
+        },
+        {
+          dx: radius * 0.04,
+          dy: radius * 0.03,
+          rot: 0.04,
+          poly: [
+            [-1.2, 0.02],
+            [1.2, -0.12],
+            [1.2, 0.42],
+            [-1.2, 0.28]
+          ]
+        },
+        {
+          dx: -radius * 0.03,
+          dy: radius * 0.11,
+          rot: -0.08,
+          poly: [
+            [-1.2, 0.35],
+            [1.2, 0.49],
+            [1.2, 1.2],
+            [-1.2, 1.2]
+          ]
+        }
+      ];
+      for (let idx = 0; idx < pieces.length; idx += 1) {
+        const pc = pieces[idx];
+        const bob = Math.sin(clock * 2.1 + idx * 1.9) * radius * 0.02;
+        ctx.save();
+        ctx.translate(pc.dx, pc.dy + bob);
+        ctx.rotate(pc.rot);
+        ctx.beginPath();
+        for (let i = 0; i < pc.poly.length; i += 1) {
+          const [px, py] = pc.poly[i];
+          if (i === 0) ctx.moveTo(px * radius, py * radius);
+          else ctx.lineTo(px * radius, py * radius);
+        }
+        ctx.closePath();
+        ctx.clip();
+        traceYinFishLocal(ctx, radius);
+        ctx.save();
+        ctx.clip();
+        if (typeof ctx.createRadialGradient === "function") {
+          const fg = ctx.createRadialGradient(0, eyeY, radius * 0.05, 0, 0, radius * 1.15);
+          if (isYin) {
+            fg.addColorStop(0, "rgba(14, 17, 26, 0.94)");
+            fg.addColorStop(0.55, "rgba(42, 48, 66, 0.78)");
+            fg.addColorStop(1, "rgba(82, 92, 118, 0.35)");
+          } else {
+            fg.addColorStop(0, "rgba(30, 34, 40, 0.90)");
+            fg.addColorStop(0.55, "rgba(78, 86, 96, 0.72)");
+            fg.addColorStop(1, "rgba(148, 156, 168, 0.35)");
+          }
+          ctx.fillStyle = fg;
+        } else {
+          ctx.fillStyle = isYin ? "#2a3042" : "#4e5660";
+        }
+        ctx.fillRect(-radius * 1.2, -radius * 1.2, radius * 2.4, radius * 2.4);
+        if (idx === 0) {
+          ctx.fillStyle = "rgba(5, 7, 12, 0.92)";
+          ctx.beginPath();
+          ctx.arc(0, eyeY, radius * 0.16, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+        traceYinFishLocal(ctx, radius);
+        ctx.strokeStyle = isYin ? "rgba(120, 132, 162, 0.45)" : "rgba(175, 184, 196, 0.48)";
+        ctx.lineWidth = Math.max(0.85, radius * 0.032);
+        ctx.stroke();
+        ctx.restore();
+      }
+      for (let k = 0; k < 3; k += 1) {
+        const ph = (clock * 0.65 + k * 0.333) % 1;
+        const px = -radius * (0.22 + k * 0.22);
+        const py = (k === 0 ? -radius * 0.05 : radius * 0.35) + ph * radius * 0.75;
+        const sz = Math.max(1.4, radius * 0.11 * (1 - ph * 0.6));
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(k * 1.3 + ph * 3);
+        ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.8;
+        ctx.fillStyle = isYin ? "#6c7794" : "#a8b0bc";
+        ctx.fillRect(-sz * 0.7, -sz * 0.45, sz * 1.4, sz * 0.9);
+        ctx.restore();
+      }
+      ctx.restore();
+      return;
+    }
+    ctx.save();
+    ctx.clip();
+    if (typeof ctx.createRadialGradient === "function") {
+      const g = ctx.createRadialGradient(0, eyeY, radius * 0.06, 0, 0, radius * 1.15);
+      if (lv === 1) {
+        g.addColorStop(0, withAlpha(baseColor, isYin ? 0.8 : 0.47));
+        g.addColorStop(0.65, isYin ? withAlpha(rimColor, 0.27) : withAlpha(baseColor, 0.18));
+        g.addColorStop(1, "rgba(0,0,0,0)");
+      } else {
+        g.addColorStop(0, withAlpha(isYin ? rimColor : baseColor, isYin ? 0.67 : 0.62));
+        g.addColorStop(0.55, withAlpha(baseColor, isYin ? 0.47 : 0.38));
+        g.addColorStop(1, withAlpha(rimColor, 0.13));
+      }
+      ctx.fillStyle = g;
+    } else {
+      ctx.fillStyle = baseColor;
+    }
+    ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+    if (lv === 2) {
+      const eyeR = radius * 0.16;
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = 0.48;
+      drawRadialOrbGlow(ctx, 0, eyeY, eyeR * 2.4, rimColor);
+      ctx.globalAlpha = 0.84;
+      ctx.fillStyle = isYin ? "#cfefff" : "#ffefc4";
+      ctx.beginPath();
+      ctx.arc(0, eyeY, eyeR * 0.88, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.save();
+    traceYinFishLocal(ctx, radius);
+    ctx.strokeStyle = rimColor;
+    ctx.globalAlpha = lv === 2 ? 0.38 : 0.3;
+    ctx.lineWidth = Math.max(0.9, radius * 0.035);
+    ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+  }
+  function drawTaijiEnergyOrb(ctx, x, y, radius, yin, yang, element, clock, indexOffset) {
+    const pal = ENERGY_ORB_PALETTE[element];
+    const maxLv = Math.max(yin, yang);
+    const pulse = 0.5 + 0.5 * Math.sin(clock * 2.6 + indexOffset * 1.4);
+    const tremor = yin === 2 && yang === 2 ? Math.sin(clock * 28) * 0.45 : 0;
+    const hoverY = maxLv >= 1 ? Math.sin(clock * 2 + indexOffset * 1.7) * 1.3 : 0;
+    const breath = maxLv >= 1 ? 1 + Math.sin(clock * 2.6 + indexOffset * 1.4) * (maxLv === 2 ? 0.065 : 0.04) : 1;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, -Math.PI / 2, Math.PI / 2, true);
+    ctx.arc(x, y, radius, -Math.PI / 2, Math.PI / 2, false);
+    ctx.beginPath();
+    ctx.save();
+    ctx.translate(x + tremor, y + hoverY - tremor * 0.6);
+    if (maxLv >= 1) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = maxLv === 2 ? 0.16 + 0.12 * pulse : 0.09 + 0.07 * pulse;
+      const gr = radius * (maxLv === 2 ? 1.75 + 0.25 * pulse : 1.38 + 0.16 * pulse);
+      drawRadialOrbGlow(ctx, 0, 0, gr, pal.glow);
+      ctx.restore();
+      ctx.scale(breath, breath);
+      const spinSpeed = yin === 2 && yang === 2 ? 1.65 : maxLv === 2 ? 1.15 : 0.65;
+      ctx.rotate(clock * spinSpeed + indexOffset * 1.25);
+    }
+    drawEnergyFishHalf(ctx, radius, true, yin, element, clock, pulse);
+    drawEnergyFishHalf(ctx, radius, false, yang, element, clock, pulse);
+    if (yin === 2 && yang === 2) {
+      const warnPulse = 0.5 + 0.5 * Math.sin(clock * 5.2);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = 0.16 + 0.14 * warnPulse;
+      const wr = radius * (1.55 + 0.18 * warnPulse);
+      drawRadialOrbGlow(ctx, 0, 0, wr, "#ff6842");
+      for (let k = 0; k < 8; k += 1) {
+        const phase = (clock * 0.85 + k * 0.125) % 1;
+        const ang = k * (Math.PI * 2 / 8) + Math.sin(clock * 1.5 + k) * 0.25;
+        const dist = radius * (0.85 + phase * 0.58);
+        const px = Math.cos(ang) * dist;
+        const py = Math.sin(ang) * dist - phase * radius * 0.18;
+        const ms = radius * (0.26 * (1 - phase * 0.65));
+        ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.72;
+        drawRadialOrbGlow(ctx, px, py, ms, "#ff6842");
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
   function buildGenerationRing() {
     const ring = [];
     let current = WuXing.WOOD;
@@ -3862,11 +4145,80 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
     return { player: target.player, element: target.element, before, after };
   }
-  const CHARACTER_ATLAS_PATH = "assets/characters.png";
   const CHARACTER_ATLAS_SIZE = { width: 1254, height: 1254 };
+  const P1_HD_ATLAS_PATH = "assets/p1_hd_atlas.png";
+  const P2_HD_ATLAS_PATH = "assets/p2_hd_atlas.png";
+  const P1_HD_ATLAS_SIZE = {
+    width: 1752,
+    height: 1280
+  };
+  const P2_HD_ATLAS_SIZE = {
+    width: 1494,
+    height: 1280
+  };
+  const HD_ATLAS_COLUMNS = 6;
+  const HD_ATLAS_ROWS = 5;
+  const HD_ANIM_TIMINGS = {
+    P1: {
+      idle: { row: 0, durationsMs: [150, 150, 150, 150, 150, 150], loop: true },
+      cast: {
+        row: 1,
+        frames: [0, 1, 2, 3, 4, 5, 4, 2, 0],
+        durationsMs: [130, 130, 140, 140, 160, 480, 130, 110, 100],
+        loop: false
+      },
+      attack: { row: 2, durationsMs: [70, 65, 55, 50, 50, 190], loop: false },
+      hurt: { row: 3, durationsMs: [65, 65, 65, 70, 75, 100], loop: false },
+      burst: { row: 4, durationsMs: [65, 130, 85, 95, 75, 260], loop: false }
+    },
+    P2: {
+      idle: { row: 0, durationsMs: [170, 170, 170, 170, 170, 170], loop: true },
+      cast: {
+        row: 1,
+        frames: [0, 1, 2, 3, 4, 5, 4, 2, 0],
+        durationsMs: [140, 140, 140, 140, 160, 480, 130, 110, 100],
+        loop: false
+      },
+      attack: { row: 2, durationsMs: [75, 70, 65, 65, 80, 210], loop: false },
+      hurt: { row: 3, durationsMs: [65, 70, 75, 85, 90, 110], loop: false },
+      burst: { row: 4, durationsMs: [70, 140, 85, 105, 80, 240], loop: false }
+    }
+  };
+  function resolveHdAnimRow(state) {
+    if (state === "cast" || state === "celebrate" || state === "win") return "cast";
+    if (state === "attack") return "attack";
+    if (state === "burst") return "burst";
+    if (state === "hurt" || state === "lose") return "hurt";
+    return "idle";
+  }
+  function drawAnimatedCharacterSprite(ctx, atlas, player, state, frameIndex, tick, frameX, frameY, frameWidth, frameHeight, motion) {
+    const rowKey = resolveHdAnimRow(state);
+    const timing = HD_ANIM_TIMINGS[player][rowKey];
+    const row = timing.row;
+    const rawCol = timing.frames ? timing.frames[Math.max(0, Math.min(timing.frames.length - 1, Math.floor(frameIndex)))] ?? 0 : Math.floor(frameIndex);
+    const col = Math.max(0, Math.min(HD_ATLAS_COLUMNS - 1, rawCol));
+    const sx = col * atlas.cellWidth;
+    const sy = row * atlas.cellHeight;
+    const scale = Math.min((frameWidth - 4) / atlas.cellWidth, (frameHeight - 6) / atlas.cellHeight);
+    const width = atlas.cellWidth * scale;
+    const height = atlas.cellHeight * scale;
+    const hoverY = player === "P2" && state === "idle" ? Math.sin(tick * 0.05) * 2.5 : 0;
+    ctx.drawImage(
+      atlas.image,
+      sx,
+      sy,
+      atlas.cellWidth,
+      atlas.cellHeight,
+      frameX + (frameWidth - width) / 2 + (motion?.x ?? 0),
+      frameY + frameHeight - 4 - height + (motion?.y ?? hoverY),
+      width,
+      height
+    );
+  }
   const POSE_COLUMN = {
     idle: 0,
     attack: 1,
+    burst: 1,
     hurt: 2,
     cast: 3,
     celebrate: 4,
@@ -3875,26 +4227,6 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   };
   const CHARACTER_ATLAS_COLUMNS = 4;
   const CHARACTER_ATLAS_ROWS = 4;
-  const CHARACTER_ATLAS_FRAMES = {
-    P1: {
-      idle: { x: 76, y: 80, width: 174, height: 264, footY: 338 },
-      attack: { x: 377, y: 79, width: 214, height: 265, footY: 337 },
-      hurt: { x: 683, y: 98, width: 182, height: 247, footY: 337 },
-      cast: { x: 981, y: 80, width: 216, height: 264, footY: 338 },
-      celebrate: { x: 66, y: 359, width: 217, height: 304, footY: 655 },
-      win: { x: 389, y: 399, width: 204, height: 264, footY: 655 },
-      lose: { x: 683, y: 419, width: 182, height: 244, footY: 655 }
-    },
-    P2: {
-      idle: { x: 987, y: 392, width: 210, height: 271, footY: 656 },
-      attack: { x: 43, y: 692, width: 268, height: 271, footY: 954 },
-      hurt: { x: 377, y: 709, width: 219, height: 254, footY: 953 },
-      cast: { x: 660, y: 713, width: 229, height: 250, footY: 955 },
-      celebrate: { x: 972, y: 672, width: 248, height: 291, footY: 956 },
-      win: { x: 48, y: 980, width: 268, height: 241, footY: 1214 },
-      lose: { x: 388, y: 988, width: 190, height: 234, footY: 1214 }
-    }
-  };
   function drawCharacterSprite(ctx, atlas, player, state, tick, frameX, frameY, frameWidth, frameHeight, motion) {
     const cellWidth = atlas.width / CHARACTER_ATLAS_COLUMNS;
     const cellHeight = atlas.height / CHARACTER_ATLAS_ROWS;
@@ -3919,6 +4251,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     const offsets = {
       idle: Math.sin(tick * 0.08) * 2,
       attack: -2,
+      burst: -3,
       hurt: 2,
       cast: Math.sin(tick * 0.06) * 1.5,
       celebrate: -Math.abs(Math.sin(tick * 0.12)) * 3,
@@ -3955,6 +4288,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   const EXPRESSION_COLOR = {
     idle: null,
     attack: THEME.gold,
+    burst: "#ff6b63",
     hurt: HURT_COLOR,
     cast: "#b7f0da",
     celebrate: "#ed8936",
@@ -3968,6 +4302,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       super();
       __publicField(this, "_width");
       __publicField(this, "_spriteAtlas", null);
+      __publicField(this, "_hdAtlases", {});
+      __publicField(this, "_hdFrames", { P1: 0, P2: 0 });
+      __publicField(this, "_hdElapsedMs", { P1: 0, P2: 0 });
       __publicField(this, "_safeTop");
       __publicField(this, "_compact");
       __publicField(this, "_round", 0);
@@ -3997,6 +4334,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       if (duration > 0) this.transitions[player] = { from: previous, elapsed: 0, duration };
       else delete this.transitions[player];
       this._expressions[player] = pose;
+      this._hdFrames[player] = 0;
+      this._hdElapsedMs[player] = 0;
       return true;
     }
     /** Anticipation, release and recovery share the rune clock, including custom playback durations. */
@@ -4024,6 +4363,14 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         x: attack ? direction * 2.5 * release : 0,
         y: t < 1 ? -release * 1.5 : -Math.sin(recovery * Math.PI)
       };
+    }
+    /** Hosts inject per-player 5×6 HD animated atlases once decoded. */
+    setHdAtlas(player, atlas) {
+      if (atlas !== null && Number.isFinite(atlas.width) && Number.isFinite(atlas.height) && atlas.width > 0 && atlas.height > 0) {
+        this._hdAtlases[player] = atlas;
+      } else {
+        delete this._hdAtlases[player];
+      }
     }
     /** Hosts inject the decoded image only after loading has completed. */
     setSpriteAtlas(atlas) {
@@ -4111,6 +4458,21 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     updateTimers(dt) {
       this._tick += dt;
       for (const player of PLAYER_IDS) {
+        if (this._hdAtlases[player] !== void 0) {
+          const rowKey = resolveHdAnimRow(this._expressions[player]);
+          const timing = HD_ANIM_TIMINGS[player][rowKey];
+          this._hdElapsedMs[player] += dt * 1e3;
+          const dur = timing.durationsMs[this._hdFrames[player]] ?? 150;
+          if (this._hdElapsedMs[player] >= dur) {
+            this._hdElapsedMs[player] -= dur;
+            const maxStep = (timing.frames ? timing.frames.length : HD_ATLAS_COLUMNS) - 1;
+            if (this._hdFrames[player] < maxStep) {
+              this._hdFrames[player] += 1;
+            } else if (timing.loop) {
+              this._hdFrames[player] = 0;
+            }
+          }
+        }
         const transition = this.transitions[player];
         if (transition !== void 0) {
           transition.elapsed += dt;
@@ -4122,8 +4484,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           const releaseAt = motion.flight * 0.18;
           const recoverAt = motion.flight + (motion.total - motion.flight) * 0.75;
           const recovering = motion.elapsed >= recoverAt;
-          const attack = motion.action === ActionType.ATK || motion.action === ActionType.BURST_ATK;
-          const pose = recovering ? "idle" : motion.elapsed >= releaseAt && attack ? "attack" : "cast";
+          const isBurst = motion.action === ActionType.BURST_ATK;
+          const attack = motion.action === ActionType.ATK || isBurst;
+          const pose = recovering ? "idle" : motion.elapsed >= releaseAt && attack ? isBurst ? "burst" : "attack" : "cast";
           const duration = recovering ? Math.min(0.08, (motion.total - motion.flight) * 0.25) : Math.min(0.08, motion.flight * 0.18);
           if (this.changePose(player, pose, duration)) {
             const next = this.transitions[player];
@@ -4212,7 +4575,22 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         if (alpha <= 0) return;
         ctx.save();
         ctx.globalAlpha *= alpha;
-        if (this._spriteAtlas !== null) {
+        const hdAtlas = this._hdAtlases[player];
+        if (hdAtlas !== void 0) {
+          drawAnimatedCharacterSprite(
+            ctx,
+            hdAtlas,
+            player,
+            pose,
+            this._hdFrames[player],
+            this._tick * 60,
+            frameX,
+            frameY,
+            AVATAR_WIDTH,
+            avatarHeight,
+            this.motionOffset(player)
+          );
+        } else if (this._spriteAtlas !== null) {
           drawCharacterSprite(
             ctx,
             this._spriteAtlas,
@@ -4489,6 +4867,135 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         );
       }
     }
+  }
+  function drawSoftGlow(ctx, x, y, radius, color, alpha) {
+    if (typeof ctx.createRadialGradient !== "function" || radius <= 0) return;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    g.addColorStop(0, "#ffffff");
+    g.addColorStop(0.28, color);
+    g.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  function drawFourPointStar(ctx, size, color, alpha) {
+    drawSoftGlow(ctx, 0, 0, size, color, alpha * 0.7);
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.fillStyle = color;
+    ctx.fillRect(-size, -size * 0.08, size * 2, size * 0.16);
+    ctx.fillRect(-size * 0.08, -size, size * 0.16, size * 2);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(0.1, size * 0.24), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  function drawActionAura(ctx, action, progress, radius, color, impact = false) {
+    const p = Math.max(0, Math.min(1, progress));
+    const inv = 1 - p;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineCap = "round";
+    ctx.lineWidth = action === ActionType.BURST_ATK ? 2.6 : 1.8;
+    const turn = p * Math.PI * 2;
+    const ring = (r, start = 0, sweep = Math.PI * 2) => {
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(0.1, r), start, start + sweep);
+      ctx.stroke();
+    };
+    switch (action) {
+      case ActionType.AUTO:
+      case ActionType.CONVERT: {
+        drawSoftGlow(ctx, 0, 0, radius * (impact ? 1.25 : 0.9), color, impact ? inv * 0.75 : 0.45);
+        if (impact) {
+          ctx.globalAlpha *= inv;
+          ring(radius * (0.35 + p * 0.75));
+          drawFourPointStar(ctx, radius * 0.75 * (1 - p * 0.5), "#ffffff", inv * 0.85);
+        } else {
+          ring(radius * 0.78, turn, Math.PI * 0.85);
+          ring(radius * 0.78, turn + Math.PI, Math.PI * 0.85);
+        }
+        break;
+      }
+      case ActionType.TRANS: {
+        drawSoftGlow(ctx, 0, 0, radius * 0.95, color, impact ? inv * 0.7 : 0.42);
+        for (let i = 0; i < 5; i++) {
+          const a = turn * 0.4 + i * Math.PI * 2 / 5;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.quadraticCurveTo(
+            Math.cos(a + 0.55) * radius * 0.75,
+            Math.sin(a + 0.55) * radius * 0.75,
+            Math.cos(a) * radius,
+            Math.sin(a) * radius
+          );
+          ctx.stroke();
+        }
+        break;
+      }
+      case ActionType.BURST: {
+        drawSoftGlow(ctx, 0, 0, radius * (impact ? 1.45 : 1.1), color, impact ? inv * 0.85 : 0.55);
+        if (impact) {
+          ctx.globalAlpha *= inv;
+          ring(radius * (0.3 + p * 0.85));
+          ring(radius * (0.18 + p * 0.55));
+          drawFourPointStar(ctx, radius * 0.95 * (1 - p * 0.4), "#ffffff", inv);
+        } else {
+          ring(radius);
+          ring(radius * 0.62, turn, Math.PI * 1.75);
+        }
+        break;
+      }
+      case ActionType.ATK:
+      case ActionType.BURST_ATK: {
+        const isHeavy = action === ActionType.BURST_ATK;
+        drawSoftGlow(
+          ctx,
+          0,
+          0,
+          radius * (impact ? isHeavy ? 1.6 : 1.3 : 1),
+          color,
+          impact ? inv * 0.9 : 0.5
+        );
+        if (impact) {
+          ctx.globalAlpha *= inv;
+          ring(radius * (0.28 + p * 0.85));
+          if (isHeavy && p > 0.25) {
+            ring(radius * ((p - 0.25) / 0.75));
+          }
+          drawFourPointStar(ctx, radius * (isHeavy ? 1.15 : 0.85) * (1 - p * 0.4), "#ffffff", inv);
+        } else {
+          ctx.beginPath();
+          ctx.arc(0, 0, radius * 0.85, -Math.PI * 0.45, Math.PI * 0.45, false);
+          ctx.quadraticCurveTo(
+            radius * 0.22,
+            0,
+            Math.cos(-Math.PI * 0.45) * radius * 0.85,
+            Math.sin(-Math.PI * 0.45) * radius * 0.85
+          );
+          ctx.closePath();
+          ctx.fill();
+        }
+        break;
+      }
+      case ActionType.DISSIPATE:
+      case ActionType.PASS: {
+        ctx.globalAlpha *= inv * 0.85;
+        for (let i = 0; i < 8; i++) {
+          const a = i * Math.PI / 4 + turn * 0.15;
+          const r = radius * (0.3 + p * 0.75);
+          drawSoftGlow(ctx, Math.cos(a) * r, Math.sin(a) * r, radius * 0.16, color, inv);
+        }
+        break;
+      }
+    }
+    ctx.restore();
   }
   const EASINGS = {
     /** 线性：进度即比例。 */
@@ -4970,11 +5477,14 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
     renderSelf(ctx) {
       if (this.radius <= 0 || this.actionType === ActionType.PASS || !this.showImpact) return;
-      ctx.strokeStyle = this.lightColor;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, 5 + this.progress * 11, 0, Math.PI * 2);
-      ctx.stroke();
+      drawActionAura(
+        ctx,
+        this.actionType ?? ActionType.AUTO,
+        this.progress,
+        Math.max(18, this.maxRadius),
+        this.lightColor,
+        true
+      );
     }
   }
   function easeOutBack(x) {
@@ -5818,7 +6328,7 @@ ${prompt}`;
     const isAttack = isAttackAction(actionType);
     return { player: isAttack ? opponentOf(actor) : actor, element, polarity };
   }
-  function resolveLoadedCharacterDimensions(image) {
+  function resolveLoadedCharacterDimensions(image, fallbackSize = CHARACTER_ATLAS_SIZE) {
     const valid = (value) => typeof value === "number" && Number.isFinite(value) && value > 0;
     if (valid(image.naturalWidth) && valid(image.naturalHeight)) {
       return { width: image.naturalWidth, height: image.naturalHeight, source: "natural" };
@@ -5826,7 +6336,7 @@ ${prompt}`;
     if (valid(image.width) && valid(image.height)) {
       return { width: image.width, height: image.height, source: "reported" };
     }
-    return { ...CHARACTER_ATLAS_SIZE, source: "packaged" };
+    return { width: fallbackSize.width, height: fallbackSize.height, source: "packaged" };
   }
   const pendingImages = /* @__PURE__ */ new Set();
   function errorReason(error, depth = 0) {
@@ -5842,7 +6352,7 @@ ${prompt}`;
     }
     return [...new Set(details)].join("；");
   }
-  function loadWechatCharacterAtlas(host, setAtlas) {
+  function loadWechatCacheFirstImage(host, assetPath, cacheName, fallbackSize, onSuccess, onFailure) {
     let phase = "reading";
     const diagnostic = (level, stage, path, error) => {
       console[level](`[Guiyuan] 人物图集${stage}`, {
@@ -5850,11 +6360,11 @@ ${prompt}`;
         reason: errorReason(error) || "宿主未提供错误详情"
       });
     };
-    const useDirect = (stage, path = CHARACTER_ATLAS_PATH, error) => {
+    const useDirect = (stage, path = assetPath, error) => {
       if (phase === "direct-loading" || phase === "done") return;
       if (stage) diagnostic("warn", stage, path, error);
       phase = "direct-loading";
-      loadImage(CHARACTER_ATLAS_PATH, "direct-loading");
+      loadImage(assetPath, "direct-loading");
     };
     const loadImage = (path, expectedPhase) => {
       const failed = (error) => {
@@ -5863,7 +6373,7 @@ ${prompt}`;
           useDirect("缓存解码失败，尝试包内路径", path, error);
         } else {
           phase = "done";
-          setAtlas(null);
+          onFailure();
           diagnostic("error", "加载失败", path, error);
         }
       };
@@ -5890,7 +6400,7 @@ ${prompt}`;
       image.onload = () => {
         if (!finish()) return;
         phase = "done";
-        const dimensions = resolveLoadedCharacterDimensions(image);
+        const dimensions = resolveLoadedCharacterDimensions(image, fallbackSize);
         if (dimensions.source === "packaged") {
           console.warn("[Guiyuan] 人物图集 onload 未提供有效尺寸，采用已打包资源尺寸", {
             path,
@@ -5900,12 +6410,7 @@ ${prompt}`;
             naturalHeight: image.naturalHeight
           });
         }
-        setAtlas({
-          image,
-          width: dimensions.width,
-          height: dimensions.height,
-          frames: CHARACTER_ATLAS_FRAMES
-        });
+        onSuccess(image, dimensions);
         console.log("[Guiyuan] 人物图集加载成功", { path, ...dimensions });
       };
       image.onerror = fail;
@@ -5921,40 +6426,31 @@ ${prompt}`;
       useDirect();
       return;
     }
-    const cachedPath = `${directory.replace(/\/$/, "")}/guiyuan-characters.png`;
+    const cachedPath = `${directory.replace(/\/$/, "")}/${cacheName}`;
     try {
       const fs = host.getFileSystemManager();
-      console.log("[Guiyuan] 开始准备人物图集缓存", CHARACTER_ATLAS_PATH);
+      console.log("[Guiyuan] 开始准备人物图集缓存", assetPath);
       fs.readFile({
-        filePath: CHARACTER_ATLAS_PATH,
+        filePath: assetPath,
         fail: (error) => {
-          if (phase === "reading")
-            useDirect("文件读取失败，尝试包内路径", CHARACTER_ATLAS_PATH, error);
+          if (phase === "reading") useDirect("文件读取失败，尝试包内路径", assetPath, error);
         },
         success: ({ data }) => {
           if (phase !== "reading") return;
           try {
             if (typeof data === "string" || !data || typeof data.byteLength !== "number") {
-              useDirect(
-                "文件格式无效，尝试包内路径",
-                CHARACTER_ATLAS_PATH,
-                "读取结果不是二进制 ArrayBuffer"
-              );
+              useDirect("文件格式无效，尝试包内路径", assetPath, "读取结果不是二进制 ArrayBuffer");
               return;
             }
             const bytes = new Uint8Array(data);
             const magic = Array.from(bytes.subarray(0, 8)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
             console.log("[Guiyuan] 人物图集文件读取成功", {
-              path: CHARACTER_ATLAS_PATH,
+              path: assetPath,
               bytes: bytes.byteLength,
               magic
             });
             if (bytes.byteLength < 33 || magic !== "89504e470d0a1a0a") {
-              useDirect(
-                "文件格式无效，尝试包内路径",
-                CHARACTER_ATLAS_PATH,
-                "PNG 签名或最小长度检查未通过"
-              );
+              useDirect("文件格式无效，尝试包内路径", assetPath, "PNG 签名或最小长度检查未通过");
               return;
             }
             phase = "writing";
@@ -5973,13 +6469,45 @@ ${prompt}`;
             });
           } catch (error) {
             if (phase === "reading" || phase === "writing")
-              useDirect("缓存准备失败，尝试包内路径", CHARACTER_ATLAS_PATH, error);
+              useDirect("缓存准备失败，尝试包内路径", assetPath, error);
           }
         }
       });
     } catch (error) {
-      if (phase === "reading") useDirect("文件读取失败，尝试包内路径", CHARACTER_ATLAS_PATH, error);
+      if (phase === "reading") useDirect("文件读取失败，尝试包内路径", assetPath, error);
     }
+  }
+  function loadWechatHdAtlas(host, assetPath, cacheName, fallbackSize, onLoaded) {
+    loadWechatCacheFirstImage(
+      host,
+      assetPath,
+      cacheName,
+      fallbackSize,
+      (image, dimensions) => onLoaded({
+        image,
+        width: dimensions.width,
+        height: dimensions.height,
+        cellWidth: Math.round(dimensions.width / HD_ATLAS_COLUMNS),
+        cellHeight: Math.round(dimensions.height / HD_ATLAS_ROWS)
+      }),
+      () => onLoaded(null)
+    );
+  }
+  function loadWechatDualHdAtlases(host, onAtlas) {
+    loadWechatHdAtlas(
+      host,
+      P1_HD_ATLAS_PATH,
+      "guiyuan-p1-hd.png",
+      P1_HD_ATLAS_SIZE,
+      (atlas) => onAtlas("P1", atlas)
+    );
+    loadWechatHdAtlas(
+      host,
+      P2_HD_ATLAS_PATH,
+      "guiyuan-p2-hd.png",
+      P2_HD_ATLAS_SIZE,
+      (atlas) => onAtlas("P2", atlas)
+    );
   }
   class InputManager {
     constructor(stage) {
@@ -6055,7 +6583,7 @@ ${prompt}`;
     });
     stage.onTap = () => scene.handleTap();
     stage.addChild(scene);
-    loadWechatCharacterAtlas(wx, (atlas) => scene.characters.setSpriteAtlas(atlas));
+    loadWechatDualHdAtlases(wx, (player, atlas) => scene.characters.setHdAtlas(player, atlas));
     const input = new InputManager(stage);
     input.bindTouchEvents(wx);
     scene.start();

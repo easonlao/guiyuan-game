@@ -1,8 +1,16 @@
+import { PlayerId } from '../core/types/domain.js';
 import {
   CHARACTER_ATLAS_SIZE,
   CHARACTER_ATLAS_FRAMES,
   CHARACTER_ATLAS_PATH,
   CharacterSpriteAtlas,
+  HD_ATLAS_COLUMNS,
+  HD_ATLAS_ROWS,
+  HdAnimatedAtlas,
+  P1_HD_ATLAS_PATH,
+  P1_HD_ATLAS_SIZE,
+  P2_HD_ATLAS_PATH,
+  P2_HD_ATLAS_SIZE,
 } from './character-sprite.js';
 
 /** Host image dimensions are inconsistent between browser and WeChat implementations. */
@@ -14,7 +22,10 @@ export interface CharacterImageDimensions {
 }
 
 /** Call only after the image's successful onload; known dimensions never bypass decoding. */
-export function resolveLoadedCharacterDimensions(image: CharacterImageDimensions): {
+export function resolveLoadedCharacterDimensions(
+  image: CharacterImageDimensions,
+  fallbackSize: { readonly width: number; readonly height: number } = CHARACTER_ATLAS_SIZE,
+): {
   width: number;
   height: number;
   source: 'natural' | 'reported' | 'packaged';
@@ -27,7 +38,7 @@ export function resolveLoadedCharacterDimensions(image: CharacterImageDimensions
   if (valid(image.width) && valid(image.height)) {
     return { width: image.width, height: image.height, source: 'reported' };
   }
-  return { ...CHARACTER_ATLAS_SIZE, source: 'packaged' };
+  return { width: fallbackSize.width, height: fallbackSize.height, source: 'packaged' };
 }
 
 export interface WechatCharacterImage extends CharacterImageDimensions {
@@ -74,10 +85,15 @@ function errorReason(error: unknown, depth = 0): string {
   return [...new Set(details)].join('；');
 }
 
-/** Prefer the native cache path verified by WeChat; keep direct loading for other hosts. */
-export function loadWechatCharacterAtlas(
+type LoadedImageDimensions = ReturnType<typeof resolveLoadedCharacterDimensions>;
+
+function loadWechatCacheFirstImage(
   host: WechatCharacterImageHost,
-  setAtlas: (atlas: CharacterSpriteAtlas | null) => void,
+  assetPath: string,
+  cacheName: string,
+  fallbackSize: { readonly width: number; readonly height: number },
+  onSuccess: (image: WechatCharacterImage, dimensions: LoadedImageDimensions) => void,
+  onFailure: () => void,
 ): void {
   type Phase = 'reading' | 'writing' | 'cache-loading' | 'direct-loading' | 'done';
   let phase: Phase = 'reading';
@@ -92,11 +108,11 @@ export function loadWechatCharacterAtlas(
       reason: errorReason(error) || '宿主未提供错误详情',
     });
   };
-  const useDirect = (stage?: string, path = CHARACTER_ATLAS_PATH, error?: unknown): void => {
+  const useDirect = (stage?: string, path = assetPath, error?: unknown): void => {
     if (phase === 'direct-loading' || phase === 'done') return;
     if (stage) diagnostic('warn', stage, path, error);
     phase = 'direct-loading';
-    loadImage(CHARACTER_ATLAS_PATH, 'direct-loading');
+    loadImage(assetPath, 'direct-loading');
   };
   const loadImage = (path: string, expectedPhase: 'cache-loading' | 'direct-loading'): void => {
     const failed = (error: unknown): void => {
@@ -105,7 +121,7 @@ export function loadWechatCharacterAtlas(
         useDirect('缓存解码失败，尝试包内路径', path, error);
       } else {
         phase = 'done';
-        setAtlas(null);
+        onFailure();
         diagnostic('error', '加载失败', path, error);
       }
     };
@@ -132,7 +148,7 @@ export function loadWechatCharacterAtlas(
     image.onload = () => {
       if (!finish()) return;
       phase = 'done';
-      const dimensions = resolveLoadedCharacterDimensions(image);
+      const dimensions = resolveLoadedCharacterDimensions(image, fallbackSize);
       if (dimensions.source === 'packaged') {
         console.warn('[Guiyuan] 人物图集 onload 未提供有效尺寸，采用已打包资源尺寸', {
           path,
@@ -142,12 +158,7 @@ export function loadWechatCharacterAtlas(
           naturalHeight: image.naturalHeight,
         });
       }
-      setAtlas({
-        image: image as unknown as CanvasImageSource,
-        width: dimensions.width,
-        height: dimensions.height,
-        frames: CHARACTER_ATLAS_FRAMES,
-      });
+      onSuccess(image, dimensions);
       console.log('[Guiyuan] 人物图集加载成功', { path, ...dimensions });
     };
     image.onerror = fail;
@@ -164,25 +175,20 @@ export function loadWechatCharacterAtlas(
     useDirect();
     return;
   }
-  const cachedPath = `${directory.replace(/\/$/, '')}/guiyuan-characters.png`;
+  const cachedPath = `${directory.replace(/\/$/, '')}/${cacheName}`;
   try {
     const fs = host.getFileSystemManager();
-    console.log('[Guiyuan] 开始准备人物图集缓存', CHARACTER_ATLAS_PATH);
+    console.log('[Guiyuan] 开始准备人物图集缓存', assetPath);
     fs.readFile({
-      filePath: CHARACTER_ATLAS_PATH,
+      filePath: assetPath,
       fail: (error) => {
-        if (phase === 'reading')
-          useDirect('文件读取失败，尝试包内路径', CHARACTER_ATLAS_PATH, error);
+        if (phase === 'reading') useDirect('文件读取失败，尝试包内路径', assetPath, error);
       },
       success: ({ data }) => {
         if (phase !== 'reading') return;
         try {
           if (typeof data === 'string' || !data || typeof data.byteLength !== 'number') {
-            useDirect(
-              '文件格式无效，尝试包内路径',
-              CHARACTER_ATLAS_PATH,
-              '读取结果不是二进制 ArrayBuffer',
-            );
+            useDirect('文件格式无效，尝试包内路径', assetPath, '读取结果不是二进制 ArrayBuffer');
             return;
           }
           const bytes = new Uint8Array(data);
@@ -190,16 +196,12 @@ export function loadWechatCharacterAtlas(
             .map((byte) => byte.toString(16).padStart(2, '0'))
             .join('');
           console.log('[Guiyuan] 人物图集文件读取成功', {
-            path: CHARACTER_ATLAS_PATH,
+            path: assetPath,
             bytes: bytes.byteLength,
             magic,
           });
           if (bytes.byteLength < 33 || magic !== '89504e470d0a1a0a') {
-            useDirect(
-              '文件格式无效，尝试包内路径',
-              CHARACTER_ATLAS_PATH,
-              'PNG 签名或最小长度检查未通过',
-            );
+            useDirect('文件格式无效，尝试包内路径', assetPath, 'PNG 签名或最小长度检查未通过');
             return;
           }
           phase = 'writing';
@@ -218,11 +220,69 @@ export function loadWechatCharacterAtlas(
           });
         } catch (error) {
           if (phase === 'reading' || phase === 'writing')
-            useDirect('缓存准备失败，尝试包内路径', CHARACTER_ATLAS_PATH, error);
+            useDirect('缓存准备失败，尝试包内路径', assetPath, error);
         }
       },
     });
   } catch (error) {
-    if (phase === 'reading') useDirect('文件读取失败，尝试包内路径', CHARACTER_ATLAS_PATH, error);
+    if (phase === 'reading') useDirect('文件读取失败，尝试包内路径', assetPath, error);
   }
+}
+
+/** Prefer the native cache path verified by WeChat; keep direct loading for other hosts. */
+export function loadWechatCharacterAtlas(
+  host: WechatCharacterImageHost,
+  setAtlas: (atlas: CharacterSpriteAtlas | null) => void,
+): void {
+  loadWechatCacheFirstImage(
+    host,
+    CHARACTER_ATLAS_PATH,
+    'guiyuan-characters.png',
+    CHARACTER_ATLAS_SIZE,
+    (image, dimensions) =>
+      setAtlas({
+        image: image as unknown as CanvasImageSource,
+        width: dimensions.width,
+        height: dimensions.height,
+        frames: CHARACTER_ATLAS_FRAMES,
+      }),
+    () => setAtlas(null),
+  );
+}
+
+function loadWechatHdAtlas(
+  host: WechatCharacterImageHost,
+  assetPath: string,
+  cacheName: string,
+  fallbackSize: { readonly width: number; readonly height: number },
+  onLoaded: (atlas: HdAnimatedAtlas | null) => void,
+): void {
+  loadWechatCacheFirstImage(
+    host,
+    assetPath,
+    cacheName,
+    fallbackSize,
+    (image, dimensions) =>
+      onLoaded({
+        image: image as unknown as CanvasImageSource,
+        width: dimensions.width,
+        height: dimensions.height,
+        cellWidth: Math.round(dimensions.width / HD_ATLAS_COLUMNS),
+        cellHeight: Math.round(dimensions.height / HD_ATLAS_ROWS),
+      }),
+    () => onLoaded(null),
+  );
+}
+
+/** Loads both P1 and P2 5×6 HD animated sprite atlases for WeChat and compatible hosts. */
+export function loadWechatDualHdAtlases(
+  host: WechatCharacterImageHost,
+  onAtlas: (player: PlayerId, atlas: HdAnimatedAtlas | null) => void,
+): void {
+  loadWechatHdAtlas(host, P1_HD_ATLAS_PATH, 'guiyuan-p1-hd.png', P1_HD_ATLAS_SIZE, (atlas) =>
+    onAtlas('P1', atlas),
+  );
+  loadWechatHdAtlas(host, P2_HD_ATLAS_PATH, 'guiyuan-p2-hd.png', P2_HD_ATLAS_SIZE, (atlas) =>
+    onAtlas('P2', atlas),
+  );
 }

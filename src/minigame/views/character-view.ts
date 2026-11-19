@@ -9,7 +9,15 @@
 
 import { ActionType, GameState, PlayerId } from '../../core/types/domain.js';
 import { CharacterActionState } from '../types.js';
-import { CharacterSpriteAtlas, drawCharacterSprite } from '../character-sprite.js';
+import {
+  CharacterSpriteAtlas,
+  drawAnimatedCharacterSprite,
+  drawCharacterSprite,
+  HD_ANIM_TIMINGS,
+  HD_ATLAS_COLUMNS,
+  HdAnimatedAtlas,
+  resolveHdAnimRow,
+} from '../character-sprite.js';
 import {
   CHARACTER_PIXEL_SIZE,
   CHARACTER_SPRITE_BOUNDS,
@@ -59,6 +67,7 @@ const HURT_COLOR = THEME.damage;
 const EXPRESSION_COLOR: Record<CharacterActionState, string | null> = {
   idle: null,
   attack: THEME.gold,
+  burst: '#ff6b63',
   hurt: HURT_COLOR,
   cast: '#b7f0da',
   celebrate: '#ed8936',
@@ -72,6 +81,9 @@ const PLAYER_COLOR: Record<PlayerId, string> = { P1: P1_COLOR, P2: P2_COLOR };
 export class CharacterView extends Container {
   private _width: number;
   private _spriteAtlas: CharacterSpriteAtlas | null = null;
+  private _hdAtlases: Partial<Record<PlayerId, HdAnimatedAtlas>> = {};
+  private _hdFrames: Record<PlayerId, number> = { P1: 0, P2: 0 };
+  private _hdElapsedMs: Record<PlayerId, number> = { P1: 0, P2: 0 };
   private _safeTop: number;
   private _compact: boolean;
 
@@ -104,6 +116,8 @@ export class CharacterView extends Container {
     if (duration > 0) this.transitions[player] = { from: previous, elapsed: 0, duration };
     else delete this.transitions[player];
     this._expressions[player] = pose;
+    this._hdFrames[player] = 0;
+    this._hdElapsedMs[player] = 0;
     return true;
   }
 
@@ -140,6 +154,21 @@ export class CharacterView extends Container {
     this._width = options.width;
     this._safeTop = options.safeTop ?? 24;
     this._compact = options.compact ?? false;
+  }
+
+  /** Hosts inject per-player 5×6 HD animated atlases once decoded. */
+  public setHdAtlas(player: PlayerId, atlas: HdAnimatedAtlas | null): void {
+    if (
+      atlas !== null &&
+      Number.isFinite(atlas.width) &&
+      Number.isFinite(atlas.height) &&
+      atlas.width > 0 &&
+      atlas.height > 0
+    ) {
+      this._hdAtlases[player] = atlas;
+    } else {
+      delete this._hdAtlases[player];
+    }
   }
 
   /** Hosts inject the decoded image only after loading has completed. */
@@ -256,6 +285,21 @@ export class CharacterView extends Container {
   public updateTimers(dt: number): void {
     this._tick += dt;
     for (const player of PLAYER_IDS) {
+      if (this._hdAtlases[player] !== undefined) {
+        const rowKey = resolveHdAnimRow(this._expressions[player]);
+        const timing = HD_ANIM_TIMINGS[player][rowKey];
+        this._hdElapsedMs[player] += dt * 1000;
+        const dur = timing.durationsMs[this._hdFrames[player]] ?? 150;
+        if (this._hdElapsedMs[player] >= dur) {
+          this._hdElapsedMs[player] -= dur;
+          const maxStep = (timing.frames ? timing.frames.length : HD_ATLAS_COLUMNS) - 1;
+          if (this._hdFrames[player] < maxStep) {
+            this._hdFrames[player] += 1;
+          } else if (timing.loop) {
+            this._hdFrames[player] = 0;
+          }
+        }
+      }
       const transition = this.transitions[player];
       if (transition !== undefined) {
         transition.elapsed += dt;
@@ -267,11 +311,14 @@ export class CharacterView extends Container {
         const releaseAt = motion.flight * 0.18;
         const recoverAt = motion.flight + (motion.total - motion.flight) * 0.75;
         const recovering = motion.elapsed >= recoverAt;
-        const attack = motion.action === ActionType.ATK || motion.action === ActionType.BURST_ATK;
+        const isBurst = motion.action === ActionType.BURST_ATK;
+        const attack = motion.action === ActionType.ATK || isBurst;
         const pose = recovering
           ? 'idle'
           : motion.elapsed >= releaseAt && attack
-            ? 'attack'
+            ? isBurst
+              ? 'burst'
+              : 'attack'
             : 'cast';
         const duration = recovering
           ? Math.min(0.08, (motion.total - motion.flight) * 0.25)
@@ -369,7 +416,22 @@ export class CharacterView extends Container {
       if (alpha <= 0) return;
       ctx.save();
       ctx.globalAlpha *= alpha;
-      if (this._spriteAtlas !== null) {
+      const hdAtlas = this._hdAtlases[player];
+      if (hdAtlas !== undefined) {
+        drawAnimatedCharacterSprite(
+          ctx,
+          hdAtlas,
+          player,
+          pose,
+          this._hdFrames[player],
+          this._tick * 60,
+          frameX,
+          frameY,
+          AVATAR_WIDTH,
+          avatarHeight,
+          this.motionOffset(player),
+        );
+      } else if (this._spriteAtlas !== null) {
         drawCharacterSprite(
           ctx,
           this._spriteAtlas,

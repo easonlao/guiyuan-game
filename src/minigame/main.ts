@@ -1,5 +1,5 @@
 import { GameScene } from './game-scene.js';
-import { loadWechatCharacterAtlas, WechatCharacterImageHost } from './character-atlas-loader.js';
+import { loadWechatDualHdAtlases, WechatCharacterImageHost } from './character-atlas-loader.js';
 import { Container } from './scene/container.js';
 import { InputManager, TouchEventLike } from './scene/input-manager.js';
 
@@ -80,7 +80,7 @@ export function initMiniGame(): void {
   stage.onTap = () => scene.handleTap();
   stage.addChild(scene);
 
-  loadWechatCharacterAtlas(wx, (atlas) => scene.characters.setSpriteAtlas(atlas));
+  loadWechatDualHdAtlases(wx, (player, atlas) => scene.characters.setHdAtlas(player, atlas));
 
   const input = new InputManager(stage);
   input.bindTouchEvents(wx);

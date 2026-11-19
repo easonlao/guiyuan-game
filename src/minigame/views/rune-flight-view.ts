@@ -14,6 +14,7 @@
  */
 
 import { ActionType, PlayerId, Polarity, TianGanInfo, WuXing } from '../../core/types/domain.js';
+import { drawActionAura } from '../action-effects.js';
 import { BoardView, BoardSlotView } from './board-view.js';
 import { drawCenterTianGanRune, WUXING_PALETTE } from '../pixel-art.js';
 import { Container } from '../scene/container.js';
@@ -483,11 +484,14 @@ class ImpactNode extends Node {
   public progress = 0;
   protected override renderSelf(ctx: CanvasRenderingContext2D): void {
     if (this.radius <= 0 || this.actionType === ActionType.PASS || !this.showImpact) return;
-    ctx.strokeStyle = this.lightColor;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 5 + this.progress * 11, 0, Math.PI * 2);
-    ctx.stroke();
+    drawActionAura(
+      ctx,
+      this.actionType ?? ActionType.AUTO,
+      this.progress,
+      Math.max(18, this.maxRadius),
+      this.lightColor,
+      true,
+    );
   }
 }
 

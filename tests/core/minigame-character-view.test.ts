@@ -26,6 +26,7 @@ function makeView(): CharacterView {
 const ALL_POSES = Object.keys({
   idle: true,
   attack: true,
+  burst: true,
   hurt: true,
   cast: true,
   celebrate: true,
