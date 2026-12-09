@@ -160,11 +160,28 @@ function describeEndReason(endReason: GameState['endReason']): string {
   switch (endReason) {
     case 'GUI_YUAN':
       return '五行归元';
-    case 'MAX_ROUNDS':
-      return '终局回合结算';
+    case 'HP_ZERO':
+      return '血量归零';
+    case 'ROUND_LIMIT':
+      return '兜底回合结算';
     default:
       return '对局结束';
   }
+}
+
+/** 终局横幅主文案：按终局原因区分「归元获胜」与「打空血量获胜」，平局单独措辞。 */
+function describeGameOverHeadline(
+  winner: GameState['winner'],
+  endReason: GameState['endReason'],
+): string {
+  if (winner === 'DRAW' || winner === null) {
+    return '势均力敌 · 平局';
+  }
+  const won = winner === 'P1';
+  if (endReason === 'HP_ZERO') {
+    return won ? '★ 气血尽碎 ★ 玩家大胜！' : '气血尽失 · 遗憾惜败！';
+  }
+  return won ? '★ 五行归元 ★ 玩家大胜！' : '天道通玄 · 遗憾惜败！';
 }
 
 export class GameScene extends Container {
@@ -600,7 +617,11 @@ export class GameScene extends Container {
   }
 
   /** `action:executed`：动作已结算，播放符文飞行；法盘已是行动前等级，落点后才投影结算结果。 */
-  private handleActionExecuted(event: { player: PlayerId; actionType: ActionType }): void {
+  private handleActionExecuted(event: {
+    player: PlayerId;
+    actionType: ActionType;
+    damageDealt?: number;
+  }): void {
     const action = this.actionInFlight;
     this.actionInFlight = null;
     const state = this._turnManager.getState();
@@ -636,7 +657,9 @@ export class GameScene extends Container {
       isExtraTurn: this._turnManager.isExtraTurnActive(),
       actingPlayer: actor,
     });
-    const hasBodyHit = targetChanges.some((change) => change.after === -1 && change.before >= 0);
+    // 血量版的命中反馈：打中本体（对手掉血）→ 贯体；被阴侧护体挡下（阴侧 -1）→ 击球。
+    const dealtDamage = (event.damageDealt ?? 0) > 0;
+    const hasBodyHit = isAttack && dealtDamage;
     const hasBallHit = targetChanges.some(
       (change) => change.before > 0 && change.after < change.before,
     );
@@ -915,7 +938,7 @@ export class GameScene extends Container {
     }
 
     this.characters.showBanner(
-      state.winner === 'P1' ? '★ 五行归元 ★ 玩家大胜！' : '天道通玄 · 遗憾惜败！',
+      describeGameOverHeadline(state.winner, state.endReason),
       describeEndReason(state.endReason),
     );
     this.showFinalPoses(state);

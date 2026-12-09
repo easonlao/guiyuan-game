@@ -30,6 +30,11 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     ActionType2["PASS"] = "PASS";
     return ActionType2;
   })(ActionType || {});
+  const INITIAL_HP = {
+    P1: 6,
+    P2: 7
+  };
+  const ROUND_LIMIT = 80;
   const TIAN_GAN_LIST = [
     {
       name: "甲",
@@ -147,20 +152,20 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       [WuXing.WATER]: { yin: 0, yang: 0 }
     };
   }
-  function createInitialPlayer() {
+  function createInitialPlayer(player) {
     return {
-      score: 0,
+      hp: INITIAL_HP[player],
       board: createEmptyBoard()
     };
   }
-  function createInitialGameState(maxRounds = 30) {
+  function createInitialGameState(maxRounds = ROUND_LIMIT) {
     return {
       round: 1,
       maxRounds,
       currentPlayer: "P1",
       players: {
-        P1: createInitialPlayer(),
-        P2: createInitialPlayer()
+        P1: createInitialPlayer("P1"),
+        P2: createInitialPlayer("P2")
       },
       currentTianGan: null,
       isGameOver: false,
@@ -240,17 +245,18 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     return false;
   }
   function clampNodeLevel(level) {
-    if (level <= -1) return -1;
+    if (level <= 0) return 0;
     if (level >= 2) return 2;
     return level;
   }
-  function countBoardDamage(board) {
-    let count = 0;
-    for (const element of Object.values(WuXing)) {
-      if (board[element].yin === -1) count++;
-      if (board[element].yang === -1) count++;
-    }
-    return count;
+  function settleByRoundLimit(state) {
+    const hp1 = state.players.P1.hp;
+    const hp2 = state.players.P2.hp;
+    if (hp1 !== hp2) return hp1 > hp2 ? "P1" : "P2";
+    const unlighted1 = countUnlightedSides(state.players.P1.board);
+    const unlighted2 = countUnlightedSides(state.players.P2.board);
+    if (unlighted1 !== unlighted2) return unlighted1 < unlighted2 ? "P1" : "P2";
+    return "DRAW";
   }
   function countBoardGuiYi(board) {
     let count = 0;
@@ -269,10 +275,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     return null;
   }
   function getMinusTargetPolarity(node) {
-    if (node.yin > -1) {
+    if (node.yin >= 1) {
       return Polarity.YIN;
     }
-    if (node.yang > -1) {
+    if (node.yang > 0) {
       return Polarity.YANG;
     }
     return null;
@@ -370,45 +376,33 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     return actions;
   }
   const GUI_YI_MILESTONE = 60;
-  const DAMAGE_PENALTY = 50;
   const POINTS_CONFIG = {
     // 【行为分】执行动作的基础分
     ACTION: {
       AUTO: 0,
       CONVERT: 50,
       // burst-plus-two 后【强化】单次作用两级并给连动，【化】成了唯一安全的单级相生建设路径。
-      // 平衡重调把【化】的行为分从 30 抬到 160，缓和 AI 对爆发的过度偏好，
-      // 并让【平衡】对【激进压制】重新持平（理由见 ADR 0016 / ADR 0017）。
       TRANS: 160,
       ATK: 40,
       BURST: 100,
       BURST_ATK: 80
     },
-    // 【状态分】节点状态变化的分数（已硬编码 2.5 倍攻击压制得分）
+    // 【状态分】节点状态变化的分值
     STATE_CHANGE: {
       // 己方建设提升
-      REPAIR_DMG: { yang: 200, yin: 200 },
-      // -1 -> 0 修复道损
       LIGHT_UP: 100,
       // 0 -> 1 点亮虚空
       BLESSING: 200,
       // 1 -> 2 加持（归一）
-      // 敌方状态破坏（2.5倍强化）
-      CAUSE_DMG: { yang: 300, yin: 250 },
-      // 0 -> -1 致道损
+      // 敌方状态破坏
       BREAK_LIGHT: { yang: 200, yin: 150 },
       // 1 -> 0 破点亮
       WEAKEN: 200
       // 2 -> 1 削弱加持
     },
-    // 节点归一里程碑奖励分
+    // 节点归一里程碑奖励
     GUI_YI_MILESTONE: 60,
-    // 终局残留道损扣分
-    DAMAGE_PENALTY: 50,
-    // 攻击进度定价（ticket 06 采纳 ticket 05 候选 A）：
-    // 攻击状态分乘以 floor + span × (行动前对手归一节点数 / 5)，
-    // 让压制的相对回报随对手归一进度上升、在对手尚未归一时下降。
-    // 采纳记录与四标准证据见 docs/adr/0011-balance-route-fix-rules.md 追加节。
+    // 攻击进度定价：攻击状态分乘以 floor + span × (行动前对手归一节点数 / 5)。
     ATTACK_PROGRESS_SCALE: { floor: 0.3, span: 0.9 }
   };
   class ScoreCalculator {
@@ -419,22 +413,12 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     get guiYiMilestone() {
       return this.config.GUI_YI_MILESTONE ?? GUI_YI_MILESTONE;
     }
-    get damagePenalty() {
-      return this.config.DAMAGE_PENALTY ?? DAMAGE_PENALTY;
-    }
     /**
-     * 计算节点归一里程碑奖励分
+     * 计算节点归一里程碑奖励
      * @param count 达成归一的节点数量（增量）
      */
     calculateGuiYiMilestonePoints(count) {
       return count * this.guiYiMilestone;
-    }
-    /**
-     * 计算终局道损扣分
-     * @param damageCount 残留道损总数量（每个阴或阳为 -1 记 1 个道损）
-     */
-    calculateDamagePenalty(damageCount) {
-      return damageCount * this.damagePenalty;
     }
     /**
      * 计算指定动作的行为基础分
@@ -444,7 +428,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       return actionPoints[actionType] ?? 0;
     }
     /**
-     * 攻击进度定价系数（ticket 05 候选 A）。
+     * 攻击进度定价系数。
      *
      * 以行动前对手盘面已归一节点数（0–5）线性插值：`floor + span × (count / 5)`。
      * 未配置 `ATTACK_PROGRESS_SCALE` 时返回恒等 1。调用方负责四舍五入与只作用于攻击状态分。
@@ -468,9 +452,6 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         return 0;
       }
       if (isAttack) {
-        if (prevLevel === 0 && newLevel === -1) {
-          return polarity === Polarity.YANG ? this.config.STATE_CHANGE.CAUSE_DMG.yang : this.config.STATE_CHANGE.CAUSE_DMG.yin;
-        }
         if (prevLevel === 1 && newLevel === 0) {
           return polarity === Polarity.YANG ? this.config.STATE_CHANGE.BREAK_LIGHT.yang : this.config.STATE_CHANGE.BREAK_LIGHT.yin;
         }
@@ -478,9 +459,6 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           return this.config.STATE_CHANGE.WEAKEN;
         }
         return 0;
-      }
-      if (prevLevel === -1 && newLevel === 0) {
-        return polarity === Polarity.YANG ? this.config.STATE_CHANGE.REPAIR_DMG.yang : this.config.STATE_CHANGE.REPAIR_DMG.yin;
       }
       if (prevLevel === 0 && newLevel === 1) {
         return this.config.STATE_CHANGE.LIGHT_UP;
@@ -492,18 +470,19 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
   }
   __publicField(ScoreCalculator, "GUI_YI_MILESTONE", 60);
-  __publicField(ScoreCalculator, "DAMAGE_PENALTY", 50);
   const BURST_PASSES = 2;
   class ActionResolver {
     constructor(scoreCalculator = new ScoreCalculator()) {
       __publicField(this, "scoreCalculator");
+      /** 一次 `resolve` 内的攻击状态分累加器（AI 启发式估值用）。 */
+      __publicField(this, "lastAttackPoints", 0);
       this.scoreCalculator = scoreCalculator;
     }
     /**
-     * 攻击状态分按行动前对手盘面归一进度定价（ticket 05 候选 A）。
+     * 攻击状态分按行动前对手盘面归一进度定价。
      *
-     * 只缩放攻击状态分（CAUSE_DMG / BREAK_LIGHT / WEAKEN）；行为分、里程碑与
-     * 己方建设分不受影响。`ATTACK_PROGRESS_SCALE` 未配置时恒等。
+     * 只缩放攻击状态分（BREAK_LIGHT / WEAKEN），只影响 AI 启发式估值，不影响胜负。
+     * `ATTACK_PROGRESS_SCALE` 未配置时恒等。
      */
     scaledAttackTransitionPoints(prevLevel, newLevel, polarity, opponentBoardBeforeAction) {
       const points = this.scoreCalculator.calculateTransitionPoints(
@@ -518,14 +497,50 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       return Math.round(points * scale);
     }
     /**
+     * 对对手的一个节点连续发起 `count` 次攻击，每次独立结算，返回合计打掉的血量。
+     *
+     * 命中判定（阴挡刀）：目标是「对方该节点的阴侧」——
+     *   - 阴侧 ≥ 1：被挡下，阴侧 -1，不掉血；
+     *   - 阴侧 = 0 且阳侧 > 0：打中，对手掉 1 血（盘面不变）；
+     *   - 双侧均为 0：无有效目标，这一下不产生任何效果（「破」此时不可用）。
+     *
+     * `forcedPolarity` 仅供调用方显式指定落点侧；缺省按上面的规则由盘面决定。
+     */
+    applyStrikes(targetElement, forcedPolarity, count, readOpponentBoard, patchOpponentNode, opponentBoardBeforeAction) {
+      let damage = 0;
+      for (let pass = 0; pass < count; pass++) {
+        const targetNode = readOpponentBoard()[targetElement];
+        const polarity = forcedPolarity ?? getMinusTargetPolarity(targetNode);
+        if (polarity === null) {
+          break;
+        }
+        if (polarity === Polarity.YANG) {
+          damage += 1;
+          continue;
+        }
+        const prevLevel = targetNode.yin;
+        const newLevel = clampNodeLevel(prevLevel - 1);
+        patchOpponentNode(targetElement, { yin: newLevel });
+        this.lastAttackPoints += this.scaledAttackTransitionPoints(
+          prevLevel,
+          newLevel,
+          Polarity.YIN,
+          opponentBoardBeforeAction
+        );
+      }
+      return damage;
+    }
+    /**
      * 解析动作执行
      */
     resolve(state, payload) {
+      this.lastAttackPoints = 0;
       if (state.isGameOver) {
         return {
           nextState: state,
           success: false,
           scoreDelta: 0,
+          damageDealt: 0,
           extraTurn: false,
           // Stryker disable next-line StringLiteral: 终局提示文案不参与断言（不可观测）
           message: "对局已结束"
@@ -558,6 +573,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         };
       };
       let scoreDelta = 0;
+      let damageDealt = 0;
       let extraTurn = false;
       let success = false;
       let message = "";
@@ -566,7 +582,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           const element = payload.element || state.currentTianGan?.element;
           const polarity = payload.polarity || state.currentTianGan?.polarity;
           if (!element || !polarity) {
-            return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: "缺少天干属性或极性" };
+            return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: "缺少天干属性或极性" };
           }
           scoreDelta += this.scoreCalculator.calculateActionPoints(ActionType.AUTO);
           const node = nextActiveBoard[element];
@@ -590,7 +606,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         case ActionType.CONVERT: {
           const element = payload.element || state.currentTianGan?.element;
           if (!element) {
-            return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: "缺少指定元素" };
+            return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: "缺少指定元素" };
           }
           const targetPolarity = payload.polarity || (state.currentTianGan ? getOppositePolarity(state.currentTianGan.polarity) : Polarity.YANG);
           const node = nextActiveBoard[element];
@@ -600,6 +616,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
               nextState: state,
               success: false,
               scoreDelta: 0,
+              damageDealt: 0,
               extraTurn: false,
               message: "目标极性已处于点亮或加持状态，严禁调息"
             };
@@ -619,7 +636,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         case ActionType.TRANS: {
           const sourceElement = payload.sourceElement || payload.element || state.currentTianGan?.element;
           if (!sourceElement) {
-            return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: "缺少源五行" };
+            return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: "缺少源五行" };
           }
           scoreDelta += this.scoreCalculator.calculateActionPoints(ActionType.TRANS);
           const targetElement = GENERATION_CYCLE[sourceElement];
@@ -642,19 +659,16 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         case ActionType.ATK: {
           const sourceElement = payload.sourceElement || payload.element || state.currentTianGan?.element;
           if (!sourceElement) {
-            return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: "缺少源五行" };
+            return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: "缺少源五行" };
           }
           scoreDelta += this.scoreCalculator.calculateActionPoints(ActionType.ATK);
           const targetElement = OVERCOMING_CYCLE[sourceElement];
-          const polarity = payload.polarity || Polarity.YANG;
-          const targetNode = nextOpponentBoard[targetElement];
-          const prevLevel = targetNode[polarity];
-          const newLevel = clampNodeLevel(prevLevel - 1);
-          patchOpponentNode(targetElement, { [polarity]: newLevel });
-          scoreDelta += this.scaledAttackTransitionPoints(
-            prevLevel,
-            newLevel,
-            polarity,
+          damageDealt += this.applyStrikes(
+            targetElement,
+            payload.polarity,
+            1,
+            () => nextOpponentBoard,
+            patchOpponentNode,
             opponentPlayer.board
           );
           success = true;
@@ -664,11 +678,11 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           const sourceElement = payload.sourceElement;
           const consumePolarity = payload.consumePolarity || Polarity.YIN;
           if (!sourceElement) {
-            return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: "爆发需指定归一源节点" };
+            return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: "爆发需指定归一源节点" };
           }
           const sourceNode = nextActiveBoard[sourceElement];
           if (!isNodeGuiYi(sourceNode)) {
-            return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: "源节点未达成归一，无法爆发" };
+            return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: "源节点未达成归一，无法爆发" };
           }
           scoreDelta += this.scoreCalculator.calculateActionPoints(ActionType.BURST);
           patchActiveNode(sourceElement, {
@@ -700,35 +714,25 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           const sourceElement = payload.sourceElement;
           const consumePolarity = payload.consumePolarity || Polarity.YANG;
           if (!sourceElement) {
-            return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: "强破需指定归一源节点" };
+            return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: "强破需指定归一源节点" };
           }
           const sourceNode = nextActiveBoard[sourceElement];
           if (!isNodeGuiYi(sourceNode)) {
-            return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: "源节点未达成归一，无法强破" };
+            return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: "源节点未达成归一，无法强破" };
           }
           scoreDelta += this.scoreCalculator.calculateActionPoints(ActionType.BURST_ATK);
           patchActiveNode(sourceElement, {
             [consumePolarity]: clampNodeLevel(sourceNode[consumePolarity] - 1)
           });
           const targetElement = OVERCOMING_CYCLE[sourceElement];
-          for (let pass = 0; pass < BURST_PASSES; pass++) {
-            const targetNode = nextOpponentBoard[targetElement];
-            const targetPolarity = getMinusTargetPolarity(targetNode);
-            if (targetPolarity === null) {
-              break;
-            }
-            const prevLevel = targetNode[targetPolarity];
-            const newLevel = clampNodeLevel(prevLevel - 1);
-            patchOpponentNode(targetElement, {
-              [targetPolarity]: newLevel
-            });
-            scoreDelta += this.scaledAttackTransitionPoints(
-              prevLevel,
-              newLevel,
-              targetPolarity,
-              opponentPlayer.board
-            );
-          }
+          damageDealt += this.applyStrikes(
+            targetElement,
+            payload.polarity,
+            BURST_PASSES,
+            () => nextOpponentBoard,
+            patchOpponentNode,
+            opponentPlayer.board
+          );
           extraTurn = true;
           success = true;
           break;
@@ -737,7 +741,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           const element = payload.element || state.currentTianGan?.element;
           const polarity = payload.polarity || state.currentTianGan?.polarity;
           if (!element || !polarity) {
-            return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: "缺少天干属性或极性" };
+            return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: "缺少天干属性或极性" };
           }
           const node = nextActiveBoard[element];
           const prevLevel = node[polarity];
@@ -756,7 +760,14 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         }
       }
       if (!success) {
-        return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message };
+        return {
+          nextState: state,
+          success: false,
+          scoreDelta: 0,
+          damageDealt: 0,
+          extraTurn: false,
+          message
+        };
       }
       let guiYiDelta = 0;
       for (const element of Object.values(WuXing)) {
@@ -769,7 +780,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       if (guiYiDelta > 0) {
         scoreDelta += this.scoreCalculator.calculateGuiYiMilestonePoints(guiYiDelta);
       }
-      const nextScore = activePlayer.score + scoreDelta;
+      scoreDelta += this.lastAttackPoints;
+      this.lastAttackPoints = 0;
+      const opponentHp = Math.max(0, opponentPlayer.hp - damageDealt);
       const hasGuiYuan = isBoardGuiYuan(nextActiveBoard);
       const prevLockedGuiYuan = state.lockedGuiYuan ?? {
         // Stryker disable next-line BooleanLiteral: 同上，不可达兜底
@@ -784,8 +797,6 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       let isGameOver = false;
       let winner = null;
       let endReason = null;
-      let finalActiveScore = nextScore;
-      let finalOpponentScore = opponentPlayer.score;
       if (activePlayerId === "P1") {
         if (nextLockedGuiYuan.P1) {
           if (!isBoardTingPai(nextOpponentBoard)) {
@@ -797,6 +808,11 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
             isGameOver = false;
             extraTurn = false;
           }
+        } else if (opponentHp <= 0) {
+          isGameOver = true;
+          winner = "P1";
+          endReason = "HP_ZERO";
+          extraTurn = false;
         }
       } else {
         if (nextLockedGuiYuan.P2) {
@@ -804,25 +820,34 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           winner = "P2";
           endReason = "GUI_YUAN";
           extraTurn = false;
-        } else if (!extraTurn) {
-          if (nextLockedGuiYuan.P1) {
+        } else if (nextLockedGuiYuan.P1) {
+          if (opponentHp <= 0) {
             isGameOver = true;
             winner = "P1";
             endReason = "GUI_YUAN";
-          } else if (state.round >= state.maxRounds) {
+            extraTurn = false;
+          } else if (!extraTurn) {
             isGameOver = true;
-            endReason = "MAX_ROUNDS";
-            const activeDamage = countBoardDamage(nextActiveBoard);
-            const opponentDamage = countBoardDamage(nextOpponentBoard);
-            finalActiveScore -= this.scoreCalculator.calculateDamagePenalty(activeDamage);
-            finalOpponentScore -= this.scoreCalculator.calculateDamagePenalty(opponentDamage);
-            if (finalActiveScore > finalOpponentScore) {
-              winner = activePlayerId;
-            } else if (finalOpponentScore > finalActiveScore) {
-              winner = opponentPlayerId;
-            } else {
-              winner = "P2";
-            }
+            winner = "P1";
+            endReason = "GUI_YUAN";
+          }
+        } else if (opponentHp <= 0) {
+          isGameOver = true;
+          winner = "P2";
+          endReason = "HP_ZERO";
+          extraTurn = false;
+        } else if (!extraTurn) {
+          if (state.round >= state.maxRounds) {
+            isGameOver = true;
+            endReason = "ROUND_LIMIT";
+            winner = settleByRoundLimit({
+              ...state,
+              players: {
+                ...state.players,
+                [activePlayerId]: { ...activePlayer, hp: activePlayer.hp, board: nextActiveBoard },
+                [opponentPlayerId]: { ...opponentPlayer, hp: opponentHp, board: nextOpponentBoard }
+              }
+            });
           }
         }
       }
@@ -851,12 +876,11 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           ...state.players,
           [activePlayerId]: {
             ...activePlayer,
-            score: finalActiveScore,
             board: nextActiveBoard
           },
           [opponentPlayerId]: {
             ...opponentPlayer,
-            score: finalOpponentScore,
+            hp: opponentHp,
             board: nextOpponentBoard
           }
         },
@@ -869,6 +893,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         nextState,
         success: true,
         scoreDelta,
+        damageDealt,
         extraTurn,
         message
       };
@@ -1153,6 +1178,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           nextState: this.state,
           success: false,
           scoreDelta: 0,
+          damageDealt: 0,
           extraTurn: false,
           message: "对局已结束"
         };
@@ -1162,6 +1188,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           nextState: this.state,
           success: false,
           scoreDelta: 0,
+          damageDealt: 0,
           extraTurn: false,
           message: "当前不在动作执行阶段，请先调用 startTurn()"
         };
@@ -1171,6 +1198,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           nextState: this.state,
           success: false,
           scoreDelta: 0,
+          damageDealt: 0,
           extraTurn: false,
           message: `当前不是玩家 ${action.player} 的行动回合`
         };
@@ -1180,6 +1208,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           nextState: this.state,
           success: false,
           scoreDelta: 0,
+          damageDealt: 0,
           extraTurn: false,
           message: "连动行动中禁止再次使用爆发动作"
         };
@@ -1190,6 +1219,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           nextState: this.state,
           success: false,
           scoreDelta: 0,
+          damageDealt: 0,
           extraTurn: false,
           message: "非法动作：不在当前合法候选列表中"
         };
@@ -1218,6 +1248,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         player: fullAction.player,
         actionType: fullAction.actionType,
         scoreDelta: result.scoreDelta,
+        damageDealt: result.damageDealt,
         extraTurn: result.extraTurn
       });
       this.eventBus.diffAndEmit(prevState, this.state);
@@ -1254,6 +1285,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           nextState: this.state,
           success: false,
           scoreDelta: 0,
+          damageDealt: 0,
           extraTurn: false,
           // Stryker disable next-line StringLiteral: 终局提示文案不参与断言（不可观测）
           message: "对局已结束"
@@ -1267,6 +1299,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           nextState: this.state,
           success: true,
           scoreDelta: 0,
+          damageDealt: 0,
           extraTurn: false,
           message: "终轮天命揭牌决胜已完成"
         };
@@ -1278,6 +1311,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           // Stryker disable next-line BooleanLiteral: 不可达的兜底返回
           success: false,
           scoreDelta: 0,
+          damageDealt: 0,
           // Stryker disable next-line BooleanLiteral: 不可达的兜底返回
           extraTurn: false,
           // Stryker disable next-line StringLiteral: 不可达的兜底返回
@@ -1296,6 +1330,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           nextState: this.state,
           success: false,
           scoreDelta: 0,
+          damageDealt: 0,
           extraTurn: false,
           // Stryker disable next-line StringLiteral: 终局提示文案不参与断言（不可观测）
           message: "对局已结束"
@@ -1309,6 +1344,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           nextState: this.state,
           success: true,
           scoreDelta: 0,
+          damageDealt: 0,
           extraTurn: false,
           // Stryker disable next-line StringLiteral: 终局提示文案不参与断言（不可观测）
           message: "终轮天命揭牌决胜已完成"
@@ -1353,13 +1389,13 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
   }
   const DEFAULT_STRATEGY_WEIGHTS = {
-    repairDamage: 120,
-    reachGuiYi: 90,
     lightVoid: 40,
+    reachGuiYi: 90,
     reachKangJi: 30,
     guiyuanProgress: 35,
     breakOpponentGuiYi: 80,
-    causeDamage: 60,
+    /** 每打中对手 1 点血的价值（高于一次点亮，使 AI 既会进攻也会补防）。 */
+    hpDamage: 750,
     suppressNode: 30,
     burstExtraTurn: 70,
     scoreDeltaWeight: 1,
@@ -1385,7 +1421,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           action,
           score: -999999,
           breakdown: {
-            repairScore: 0,
+            hpScore: 0,
             unityScore: 0,
             suppressionScore: 0,
             burstScore: 0,
@@ -1402,14 +1438,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       const prevOpponent = state.players[opponentPlayerId].board;
       const nextOpponent = result.nextState.players[opponentPlayerId].board;
       const elements = Object.values(WuXing);
-      let repairScore = 0;
-      for (const el of elements) {
-        if (prevActive[el].yin === -1 && nextActive[el].yin > -1) {
-          repairScore += weights.repairDamage;
-        }
-        if (prevActive[el].yang === -1 && nextActive[el].yang > -1) {
-          repairScore += weights.repairDamage;
-        }
+      let hpScore = result.damageDealt * weights.hpDamage;
+      if (result.nextState.isGameOver && result.nextState.winner === activePlayerId) {
+        hpScore += weights.winReward ?? 500;
       }
       let unityScore = 0;
       let prevGuiYiCount = 0;
@@ -1457,12 +1488,6 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         if (isNodeGuiYi(prevOpNode) && !isNodeGuiYi(nextOpNode)) {
           suppressionScore += weights.breakOpponentGuiYi;
         }
-        if (prevOpNode.yin >= 0 && nextOpNode.yin === -1) {
-          suppressionScore += weights.causeDamage;
-        }
-        if (prevOpNode.yang >= 0 && nextOpNode.yang === -1) {
-          suppressionScore += weights.causeDamage;
-        }
         if (nextOpNode.yin < prevOpNode.yin) {
           const diff = prevOpNode.yin - nextOpNode.yin;
           suppressionScore += diff * weights.suppressNode;
@@ -1479,12 +1504,12 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       const scoreWeight = weights.scoreDeltaWeight ?? 1;
       const scoreDeltaPoints = rules?.isBoardOnly ? 0 : result.scoreDelta * scoreWeight;
       const biasScore = weights.baseActionBias?.[action.actionType] ?? 0;
-      const totalScore = repairScore + unityScore + suppressionScore + burstScore + scoreDeltaPoints + biasScore;
+      const totalScore = hpScore + unityScore + suppressionScore + burstScore + scoreDeltaPoints + biasScore;
       return {
         action,
         score: totalScore,
         breakdown: {
-          repairScore,
+          hpScore,
           unityScore,
           suppressionScore,
           burstScore,
@@ -1502,84 +1527,78 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
   }
   const BALANCED_WEIGHTS = {
-    repairDamage: 260,
     reachGuiYi: 240,
     lightVoid: 100,
     reachKangJi: 50,
     guiyuanProgress: 140,
     burstExtraTurn: 120,
     breakOpponentGuiYi: 100,
-    causeDamage: 60,
+    hpDamage: 600,
     suppressNode: 30,
     scoreDeltaWeight: 0.8,
     winReward: 1e4,
     baseActionBias: {}
   };
   const RUSH_GUIYUAN_WEIGHTS = {
-    repairDamage: 60,
     reachGuiYi: 280,
     lightVoid: 120,
     reachKangJi: 70,
     guiyuanProgress: 180,
     burstExtraTurn: 110,
     breakOpponentGuiYi: 25,
-    causeDamage: 15,
+    hpDamage: 500,
     suppressNode: 10,
     scoreDeltaWeight: 0.8,
     winReward: 12e3,
     baseActionBias: {}
   };
   const AGGRESSIVE_WEIGHTS = {
-    repairDamage: 50,
     reachGuiYi: 40,
     lightVoid: 25,
     reachKangJi: 20,
     guiyuanProgress: 20,
     burstExtraTurn: 80,
     breakOpponentGuiYi: 220,
-    causeDamage: 160,
+    hpDamage: 1600,
     suppressNode: 90,
     scoreDeltaWeight: 0.8,
     winReward: 1e4,
     baseActionBias: {}
   };
   const DEFENSIVE_WEIGHTS = {
-    repairDamage: 320,
     reachGuiYi: 110,
     lightVoid: 70,
     reachKangJi: 40,
     guiyuanProgress: 40,
     burstExtraTurn: 40,
     breakOpponentGuiYi: 50,
-    causeDamage: 30,
+    hpDamage: 500,
     suppressNode: 20,
     scoreDeltaWeight: 0.8,
     winReward: 1e4,
     baseActionBias: {}
   };
   const PURE_RUSH_WEIGHTS = {
-    repairDamage: 120,
     reachGuiYi: 300,
     lightVoid: 120,
     reachKangJi: 60,
     guiyuanProgress: 200,
     burstExtraTurn: 120,
     breakOpponentGuiYi: 0,
-    causeDamage: 0,
+    hpDamage: 0,
     suppressNode: 0,
     scoreDeltaWeight: 0,
     winReward: 1e4,
     baseActionBias: {}
   };
   const PURE_SUPPRESS_WEIGHTS = {
-    repairDamage: 0,
     reachGuiYi: 0,
     lightVoid: 0,
     reachKangJi: 0,
     guiyuanProgress: 0,
     burstExtraTurn: 0,
     breakOpponentGuiYi: 300,
-    causeDamage: 200,
+    hpDamage: 2e3,
     suppressNode: 100,
     scoreDeltaWeight: 0,
     winReward: 0,
@@ -1652,6 +1671,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     gold: "#d8b876",
     jade: "#80d6ba",
     rival: "#86b8cb",
+    damage: "#ee8d77",
     /**
      * 候选标记的专属强调色：故意**不取任何五行色、也不取节点级状态的金**。
      * 之前用元素色加亮时，亮底（点亮 / 加持）上趋近白，与「加持」的径向光晕读成同一种东西（金最明显）；
@@ -3360,7 +3380,6 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           match.element,
           polarity,
           after,
-          this._clock,
           transform,
           orbScale,
           this._breathPhase
@@ -3799,7 +3818,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     ctx.arc(0, -radius / 2, radius / 2, Math.PI / 2, -Math.PI / 2, true);
     ctx.closePath();
   }
-  function drawEnergyFishHalf(ctx, radius, isYin, lv, element, clock, pulse) {
+  function drawEnergyFishHalf(ctx, radius, isYin, lv, element, pulse) {
     const pal = ENERGY_ORB_PALETTE[element];
     const baseColor = isYin ? pal.yin : pal.yang;
     const rimColor = isYin ? pal.yinRim : pal.yangRim;
@@ -3824,131 +3843,6 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       ctx.globalAlpha = 0.85 + 0.15 * pulse;
       ctx.lineWidth = Math.max(1, radius * 0.04);
       ctx.stroke();
-      ctx.restore();
-      return;
-    }
-    if (lv === -1) {
-      const pieces = [
-        {
-          dx: -radius * 0.05,
-          dy: -radius * 0.05,
-          rot: -0.05,
-          poly: [
-            [-1.2, -1.2],
-            [1.2, -1.2],
-            [1.2, -0.18],
-            [-1.2, -0.04]
-          ]
-        },
-        {
-          dx: radius * 0.04,
-          dy: radius * 0.03,
-          rot: 0.04,
-          poly: [
-            [-1.2, 0.02],
-            [1.2, -0.12],
-            [1.2, 0.42],
-            [-1.2, 0.28]
-          ]
-        },
-        {
-          dx: -radius * 0.03,
-          dy: radius * 0.11,
-          rot: -0.08,
-          poly: [
-            [-1.2, 0.35],
-            [1.2, 0.49],
-            [1.2, 1.2],
-            [-1.2, 1.2]
-          ]
-        }
-      ];
-      for (let idx = 0; idx < pieces.length; idx += 1) {
-        const pc = pieces[idx];
-        const bob = Math.sin(clock * 2.1 + idx * 1.9) * radius * 0.02;
-        ctx.save();
-        ctx.translate(pc.dx, pc.dy + bob);
-        ctx.rotate(pc.rot);
-        ctx.beginPath();
-        for (let i = 0; i < pc.poly.length; i += 1) {
-          const [px, py] = pc.poly[i];
-          if (i === 0) ctx.moveTo(px * radius, py * radius);
-          else ctx.lineTo(px * radius, py * radius);
-        }
-        ctx.closePath();
-        ctx.clip();
-        traceYinFishLocal(ctx, radius);
-        ctx.save();
-        ctx.clip();
-        if (typeof ctx.createRadialGradient === "function") {
-          const fg = ctx.createRadialGradient(0, eyeY, radius * 0.05, 0, 0, radius * 1.15);
-          if (isYin) {
-            fg.addColorStop(0, "rgba(14, 17, 26, 0.94)");
-            fg.addColorStop(0.55, "rgba(42, 48, 66, 0.78)");
-            fg.addColorStop(1, "rgba(82, 92, 118, 0.35)");
-          } else {
-            fg.addColorStop(0, "rgba(30, 34, 40, 0.90)");
-            fg.addColorStop(0.55, "rgba(78, 86, 96, 0.72)");
-            fg.addColorStop(1, "rgba(148, 156, 168, 0.35)");
-          }
-          ctx.fillStyle = fg;
-        } else {
-          ctx.fillStyle = isYin ? "#2a3042" : "#4e5660";
-        }
-        ctx.fillRect(-radius * 1.2, -radius * 1.2, radius * 2.4, radius * 2.4);
-        if (idx === 0) {
-          ctx.fillStyle = "rgba(5, 7, 12, 0.92)";
-          ctx.beginPath();
-          ctx.arc(0, eyeY, radius * 0.16, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-        traceYinFishLocal(ctx, radius);
-        ctx.strokeStyle = isYin ? "rgba(162, 178, 212, 0.86)" : "rgba(212, 222, 236, 0.88)";
-        ctx.lineWidth = Math.max(1.1, radius * 0.05);
-        ctx.stroke();
-        ctx.save();
-        traceYinFishLocal(ctx, radius);
-        ctx.clip();
-        ctx.beginPath();
-        for (let i = 0; i < pc.poly.length; i += 1) {
-          const [px, py] = pc.poly[i];
-          if (i === 0) ctx.moveTo(px * radius, py * radius);
-          else ctx.lineTo(px * radius, py * radius);
-        }
-        ctx.closePath();
-        ctx.strokeStyle = isYin ? "rgba(176, 192, 224, 0.82)" : "rgba(220, 230, 242, 0.86)";
-        ctx.lineWidth = Math.max(1, radius * 0.045);
-        ctx.stroke();
-        ctx.restore();
-        ctx.restore();
-      }
-      for (let k = 0; k < 3; k += 1) {
-        const ph = (clock * 0.65 + k * 0.333) % 1;
-        const fade = Math.sin(ph * Math.PI);
-        if (fade <= 0.01) continue;
-        const px = -radius * (0.22 + k * 0.22);
-        const py = (k === 0 ? -radius * 0.05 : radius * 0.35) + ph * radius * 0.75;
-        const sz = Math.max(1.8, radius * 0.14 * (1 - ph * 0.4));
-        const moteColor = isYin ? "#6c7794" : "#a8b0bc";
-        ctx.save();
-        ctx.globalAlpha = fade * 0.72;
-        if (typeof ctx.createRadialGradient === "function") {
-          const mg = ctx.createRadialGradient(px, py, 0, px, py, sz * 1.4);
-          mg.addColorStop(0, moteColor);
-          mg.addColorStop(1, "rgba(0, 0, 0, 0)");
-          ctx.fillStyle = mg;
-          ctx.beginPath();
-          ctx.arc(px, py, sz * 1.4, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.fillStyle = moteColor;
-          ctx.beginPath();
-          ctx.arc(px, py, sz * 0.7, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
       ctx.restore();
       return;
     }
@@ -4062,10 +3956,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       if (alpha < 1) {
         ctx.save();
         ctx.globalAlpha *= alpha;
-        drawEnergyFishHalf(ctx, radius, isYin, lv, element, clock, transform.pulse);
+        drawEnergyFishHalf(ctx, radius, isYin, lv, element, transform.pulse);
         ctx.restore();
       } else {
-        drawEnergyFishHalf(ctx, radius, isYin, lv, element, clock, transform.pulse);
+        drawEnergyFishHalf(ctx, radius, isYin, lv, element, transform.pulse);
       }
     };
     drawHalf(true, yin, halfAlphas?.yin ?? 1);
@@ -4170,17 +4064,17 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     ctx.stroke();
     ctx.restore();
   }
-  function drawGhostHalf(ctx, x, y, radius, element, polarity, level, clock = 0, transform = IDENTITY_ORB_TRANSFORM, orbScale = 1, breathPhase = 0) {
+  function drawGhostHalf(ctx, x, y, radius, element, polarity, level, transform = IDENTITY_ORB_TRANSFORM, orbScale = 1, breathPhase = 0) {
     const isYin = polarity === Polarity.YIN;
     const wave = breathWave(breathPhase);
     const ghostAlpha = GHOST_ALPHA * (0.72 + 0.28 * wave);
     const pal = ENERGY_ORB_PALETTE[element];
-    const rimColor = level === -1 ? "#ff9494" : isYin ? pal.yinRim : pal.yangRim;
+    const rimColor = isYin ? pal.yinRim : pal.yangRim;
     ctx.save();
     enterOrbLocalSpace(ctx, x, y, transform, orbScale);
     ctx.save();
     ctx.globalAlpha *= ghostAlpha;
-    drawEnergyFishHalf(ctx, radius, isYin, level, element, clock, transform.pulse);
+    drawEnergyFishHalf(ctx, radius, isYin, level, element, transform.pulse);
     ctx.restore();
     ctx.save();
     if (!isYin) ctx.rotate(Math.PI);
@@ -4849,7 +4743,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     ctx.restore();
   }
   const SIDE_MARGIN = 10;
-  const HUD_PILL_HEIGHT = 40;
+  const HUD_PILL_HEIGHT = 50;
+  const HP_BAR_PADDING = 12;
+  const HP_BAR_HEIGHT = 7;
   const HURT_FLASH_DURATION = 0.24;
   const EXTRA_TURN_COLOR = THEME.jade;
   const TEXT_COLOR = THEME.ivory;
@@ -4882,10 +4778,11 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       /** 已为哪些阵营打过占位告警：这个分支每帧都跑，逐帧告警会直接刷爆小游戏日志。 */
       __publicField(this, "_placeholderWarned", /* @__PURE__ */ new Set());
       __publicField(this, "_round", 0);
-      __publicField(this, "_maxRounds", 0);
       __publicField(this, "_currentPlayer", null);
       __publicField(this, "_isExtraTurn", false);
-      __publicField(this, "_scores", { P1: 0, P2: 0 });
+      /** 双方当前血量与血量上限（先手 6、后手 7），用于绘制顶部血条。 */
+      __publicField(this, "_hp", { P1: 0, P2: 0 });
+      __publicField(this, "_maxHp", { P1: 0, P2: 0 });
       __publicField(this, "_guiYiCounts", { P1: 0, P2: 0 });
       __publicField(this, "_boards", { P1: null, P2: null });
       __publicField(this, "_wuxingPreviews", []);
@@ -5050,10 +4947,6 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     get round() {
       return this._round;
     }
-    /** 回合上限（未投影时为 0）。 */
-    get maxRounds() {
-      return this._maxRounds;
-    }
     /** 当前行动方（未投影时为 null）。 */
     get currentPlayer() {
       return this._currentPlayer;
@@ -5062,9 +4955,13 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     get isExtraTurn() {
       return this._isExtraTurn;
     }
-    /** 指定玩家的比分。 */
-    scoreOf(player) {
-      return this._scores[player];
+    /** 指定玩家的当前血量（未投影时为 0）。 */
+    hpOf(player) {
+      return this._hp[player];
+    }
+    /** 指定玩家的血量上限（未投影时为 0）。 */
+    maxHpOf(player) {
+      return this._maxHp[player];
     }
     /** 指定玩家的归元节点数（0..5）。 */
     guiYiCountOf(player) {
@@ -5078,13 +4975,13 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     get bannerSubText() {
       return this._bannerSubText;
     }
-    /** 按只读快照投影回合、比分、归元进度与当前行动方。 */
+    /** 按只读快照投影回合、血量、归元进度与当前行动方。 */
     update(state, options = {}) {
       this._round = state.round;
-      this._maxRounds = state.maxRounds;
       this._currentPlayer = options.actingPlayer ?? state.currentPlayer;
       this._isExtraTurn = options.isExtraTurn ?? false;
-      this._scores = { P1: state.players.P1.score, P2: state.players.P2.score };
+      this._hp = { P1: state.players.P1.hp, P2: state.players.P2.hp };
+      this._maxHp = { P1: INITIAL_HP.P1, P2: INITIAL_HP.P2 };
       this._boards = { P1: state.players.P1.board, P2: state.players.P2.board };
       this._guiYiCounts = {
         P1: Object.values(state.players.P1.board).filter((node) => isNodeGuiYi(node)).length,
@@ -5266,6 +5163,45 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       ctx.lineWidth = 1;
       ctx.stroke();
     }
+    /**
+     * 绘制一条血条：底槽 + 按剩余血量比例填充。
+     * 每一点血之间画一道细分隔，让玩家能直接数出「还剩几血」（先手 6、后手 7）。
+     */
+    drawHpBar(ctx, x, y, width, hp, maxHp) {
+      const height = HP_BAR_HEIGHT;
+      const radius = height / 2;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === "function") {
+        ctx.roundRect(x, y, width, height, radius);
+      } else {
+        ctx.rect(x, y, width, height);
+      }
+      ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+      ctx.fill();
+      const safeMax = Math.max(1, maxHp);
+      const ratio = Math.max(0, Math.min(1, hp / safeMax));
+      if (ratio <= 0) {
+        return;
+      }
+      const fillWidth = width * ratio;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === "function") {
+        ctx.roundRect(x, y, fillWidth, height, radius);
+      } else {
+        ctx.rect(x, y, fillWidth, height);
+      }
+      ctx.fillStyle = THEME.damage;
+      ctx.fill();
+      ctx.fillStyle = "rgba(8, 27, 34, 0.55)";
+      const segment = width / safeMax;
+      for (let i = 1; i < safeMax; i++) {
+        const dividerX = x + segment * i;
+        if (dividerX >= x + fillWidth) {
+          break;
+        }
+        ctx.fillRect(dividerX - 0.5, y + 1, 1, height - 2);
+      }
+    }
     drawTopFloatingHud(ctx) {
       const topY = this._safeTop + 6;
       const pillWidth = Math.min(112, Math.max(84, Math.round(this._width * 0.275)));
@@ -5286,10 +5222,19 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       ctx.textAlign = "left";
       ctx.font = `bold 12px ${THEME.font}`;
       ctx.fillStyle = THEME.gold;
-      ctx.fillText(`你 · ${this._scores.P1}分`, p1X + 12, topY + 13);
+      ctx.fillText(`你 ${this._hp.P1}`, p1X + HP_BAR_PADDING, topY + 13);
       ctx.font = `11px ${THEME.font}`;
+      ctx.textAlign = "right";
       ctx.fillStyle = P1_COLOR;
-      ctx.fillText(`归元 ${this._guiYiCounts.P1}/5`, p1X + 12, topY + 28);
+      ctx.fillText(`归元 ${this._guiYiCounts.P1}/5`, p1X + pillWidth - HP_BAR_PADDING, topY + 13);
+      this.drawHpBar(
+        ctx,
+        p1X + HP_BAR_PADDING,
+        topY + 26,
+        pillWidth - HP_BAR_PADDING * 2,
+        this._hp.P1,
+        this._maxHp.P1
+      );
       const p2X = this._width - SIDE_MARGIN - pillWidth;
       this.drawHudCapsule(
         ctx,
@@ -5300,13 +5245,22 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         "rgba(12, 30, 38, 0.52)",
         p2Active ? "rgba(134, 184, 203, 0.78)" : "rgba(134, 184, 203, 0.34)"
       );
-      ctx.textAlign = "right";
+      ctx.textAlign = "left";
       ctx.font = `bold 12px ${THEME.font}`;
       ctx.fillStyle = P2_COLOR;
-      ctx.fillText(`天道 · ${this._scores.P2}分`, p2X + pillWidth - 12, topY + 13);
+      ctx.fillText(`天道 ${this._hp.P2}`, p2X + HP_BAR_PADDING, topY + 13);
       ctx.font = `11px ${THEME.font}`;
+      ctx.textAlign = "right";
       ctx.fillStyle = MUTED_COLOR;
-      ctx.fillText(`归元 ${this._guiYiCounts.P2}/5`, p2X + pillWidth - 12, topY + 28);
+      ctx.fillText(`归元 ${this._guiYiCounts.P2}/5`, p2X + pillWidth - HP_BAR_PADDING, topY + 13);
+      this.drawHpBar(
+        ctx,
+        p2X + HP_BAR_PADDING,
+        topY + 26,
+        pillWidth - HP_BAR_PADDING * 2,
+        this._hp.P2,
+        this._maxHp.P2
+      );
       const statusBarY = topY + HUD_PILL_HEIGHT + 8;
       const statusCellGap = 4;
       const maxBarBudget = Math.floor((this._width - SIDE_MARGIN * 2 - 48) / 2);
@@ -5336,11 +5290,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       ctx.textAlign = "center";
       ctx.font = `bold ${roundFontSize}px ${THEME.font}`;
       ctx.fillStyle = this._isExtraTurn ? EXTRA_TURN_COLOR : MUTED_COLOR;
-      ctx.fillText(
-        `回合 ${this._round}/${this._maxRounds}${this._isExtraTurn ? " · 连动" : ""}`,
-        centerX,
-        topY + 11
-      );
+      ctx.fillText(`回合 ${this._round}${this._isExtraTurn ? " · 连动" : ""}`, centerX, topY + 11);
       const hasBanner = this._bannerText !== "" || this._bannerSubText !== "";
       const turnLabel = this._currentPlayer === "P1" ? "你的回合" : this._currentPlayer === "P2" ? "天道回合" : "等待开局";
       const turnColor = this._currentPlayer === "P1" ? P1_COLOR : this._currentPlayer === "P2" ? P2_COLOR : TEXT_COLOR;
@@ -5390,7 +5340,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
     /**
      * 顶部「五行状态栏」：按 木 火 土 金 水 固定顺序横向排列 5 格，
-     * 每格顶部标元素单字、底部左右分瓣清晰显示 阴/阳 4 档状态（0 空心 / 1 半亮 / 2 满亮高光 / -1 暗灰×号，2+2 亢极带赤橙外框），
+     * 每格顶部标元素单字、底部左右分瓣清晰显示 阴/阳 3 档状态（0 空心 / 1 半亮 / 2 满亮高光，2+2 亢极带赤橙外框），
      * 并支持按钮预览高亮呼吸与结算瞬间脉冲闪烁。
      */
     drawWuxingStatusBar(ctx, x, y, width, board, player) {
@@ -5574,21 +5524,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     drawPolarityMiniSlot(ctx, x, y, w, h, level, fillColor, rimColor, isYang, preview, pulse, breath = 1, elemLightColor = "#ffd875") {
       const jitterX = pulse !== void 0 && pulse.delta < 0 ? Math.sin(pulse.elapsed / pulse.duration * Math.PI * 6) * 1.4 : 0;
       const sx = x + jitterX;
-      if (level === -1) {
-        ctx.fillStyle = "rgba(44, 48, 56, 0.88)";
-        ctx.fillRect(sx, y, w, h);
-        ctx.strokeStyle = "rgba(130, 140, 154, 0.55)";
-        ctx.lineWidth = 0.85;
-        ctx.strokeRect(sx, y, w, h);
-        ctx.strokeStyle = "#9aa4b4";
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(sx + 1.6, y + 2);
-        ctx.lineTo(sx + w - 1.6, y + h - 2);
-        ctx.moveTo(sx + w - 1.6, y + 2);
-        ctx.lineTo(sx + 1.6, y + h - 2);
-        ctx.stroke();
-      } else if (level === 0) {
+      if (level === 0) {
         ctx.fillStyle = "rgba(12, 18, 32, 0.65)";
         ctx.fillRect(sx, y, w, h);
         ctx.strokeStyle = "rgba(182, 202, 232, 0.48)";
@@ -5928,11 +5864,14 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   const RESULT_FONT_SIZE = 12;
   const RESULT_LINE_HEIGHT = 20;
   const LEVEL_LABEL = {
-    [-1]: "道损",
     0: "虚空",
     1: "点亮",
     2: "加持"
   };
+  function damageDealtBetween(before, after) {
+    const opponent = before.currentPlayer === "P1" ? "P2" : "P1";
+    return Math.max(0, before.players[opponent].hp - after.players[opponent].hp);
+  }
   const ACTION_LABEL = {
     [ActionType.AUTO]: "吸纳",
     [ActionType.CONVERT]: "调息",
@@ -6003,12 +5942,14 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         return `${label}：己方${WUXING_PALETTE[c.element].name}${side} ${deltaStr}`;
       }
       case ActionType.ATK: {
+        const damage = damageDealtBetween(before, after);
+        if (damage > 0) return `${label}：击中敌方，掉 ${damage} 血`;
         const c = changes[0];
-        if (c === void 0) return `${label}：敌方已双损无变化`;
+        if (c === void 0) return `${label}：敌方无护体可破，未造成变化`;
         const delta = c.after - c.before;
         const deltaStr = delta >= 0 ? `+${delta}` : String(delta);
         const side = c.polarity === Polarity.YIN ? "阴" : "阳";
-        return `${label}：攻敌${WUXING_PALETTE[c.element].name}${side} ${deltaStr}`;
+        return `${label}：破敌${WUXING_PALETTE[c.element].name}${side} ${deltaStr}（被挡下）`;
       }
       case ActionType.BURST: {
         const srcElem = action.sourceElement ?? tianGan?.element ?? WuXing.WOOD;
@@ -6032,8 +5973,12 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         const opp = action.player === "P1" ? "P2" : "P1";
         const targetChanges = changes.filter((c) => c.player === opp && c.element === targetElem);
         const consumeText = `先耗${WUXING_PALETTE[srcElem].name}${srcSide}-1`;
-        if (targetChanges.length === 0) return `${label}：${consumeText}，敌方已双损无变化`;
-        return `${label}：${consumeText}，再攻敌${formatPolarityDeltaList(targetChanges)}`;
+        const damage = damageDealtBetween(before, after);
+        const damageText = damage > 0 ? `掉 ${damage} 血` : "";
+        const blockText = targetChanges.length > 0 ? `破敌${formatPolarityDeltaList(targetChanges)}` : "";
+        const parts = [blockText, damageText].filter((part) => part !== "");
+        if (parts.length === 0) return `${label}：${consumeText}，敌方无护体可破，未造成变化`;
+        return `${label}：${consumeText}，${parts.join("，")}`;
       }
     }
   }
@@ -7697,11 +7642,23 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     switch (endReason) {
       case "GUI_YUAN":
         return "五行归元";
-      case "MAX_ROUNDS":
-        return "终局回合结算";
+      case "HP_ZERO":
+        return "血量归零";
+      case "ROUND_LIMIT":
+        return "兜底回合结算";
       default:
         return "对局结束";
     }
+  }
+  function describeGameOverHeadline(winner, endReason) {
+    if (winner === "DRAW" || winner === null) {
+      return "势均力敌 · 平局";
+    }
+    const won = winner === "P1";
+    if (endReason === "HP_ZERO") {
+      return won ? "★ 气血尽碎 ★ 玩家大胜！" : "气血尽失 · 遗憾惜败！";
+    }
+    return won ? "★ 五行归元 ★ 玩家大胜！" : "天道通玄 · 遗憾惜败！";
   }
   class GameScene extends Container {
     constructor(options) {
@@ -8125,7 +8082,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         isExtraTurn: this._turnManager.isExtraTurnActive(),
         actingPlayer: actor
       });
-      const hasBodyHit = targetChanges.some((change) => change.after === -1 && change.before >= 0);
+      const dealtDamage = (event.damageDealt ?? 0) > 0;
+      const hasBodyHit = isAttack && dealtDamage;
       const hasBallHit = targetChanges.some(
         (change) => change.before > 0 && change.after < change.before
       );
@@ -8351,7 +8309,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         return;
       }
       this.characters.showBanner(
-        state.winner === "P1" ? "★ 五行归元 ★ 玩家大胜！" : "天道通玄 · 遗憾惜败！",
+        describeGameOverHeadline(state.winner, state.endReason),
         describeEndReason(state.endReason)
       );
       this.showFinalPoses(state);

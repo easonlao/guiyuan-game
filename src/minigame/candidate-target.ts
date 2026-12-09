@@ -48,7 +48,7 @@ export interface CandidateTargetContext {
  * 因此「按钮说打哪」与「弧画在哪」不会分叉。
  *
  * 返回 `null` 表示这一下不落在任何槽位上，不画弧：`PASS` 原地消散；
- * 强破打在双侧均已道损的目标上时核心层「见底即止」，同样无落点。
+ * 强破打在双侧均为虚空的目标上时核心层两下都落空，同样无落点。
  */
 export function resolveCandidateTarget(
   action: ActionPayload,
@@ -95,7 +95,7 @@ function onOpponentBoard(
   const node = context.boards[player][element];
   const polarity = action.polarity ?? opponentSide(action, node);
   if (polarity === null) {
-    // 强破打在双侧均已道损的目标上：核心层两次 -1 都被「见底即止」吃掉，没有会变的一侧。
+    // 强破打在双侧均为虚空的目标上：核心层两下都落空，没有会变的侧，也没有可打中的本体。
     return null;
   }
   return { player, element, polarity };
@@ -113,7 +113,7 @@ function ownSide(action: ActionPayload, node: NodeData, context: CandidateTarget
   return context.tianGan?.polarity ?? Polarity.YIN;
 }
 
-/** 对方盘候选缺极性时的目标侧。只有强破不带极性：核心层阴优先，无从压制时无落点。 */
+/** 对方盘候选缺极性时的目标侧。只有强破不带极性：核心层按阴挡刀选侧（阴侧未空打阴侧，否则打中本体），目标全空时无落点。 */
 function opponentSide(action: ActionPayload, node: NodeData): Polarity | null {
   if (action.actionType === ActionType.BURST_ATK) {
     return getMinusTargetPolarity(node);
