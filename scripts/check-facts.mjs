@@ -43,8 +43,7 @@ try {
     cwd: root,
     encoding: 'utf8',
     shell: process.platform === 'win32',
-  })
-    .trim();
+  }).trim();
 } catch {
   failures.push('② 跑不了 `npm -v`，无法核对 packageManager。');
 }
