@@ -4,15 +4,15 @@
  * 本模块是测量台所有指标的唯一定义处 (spec Implementation Decisions #7)。
  * 每个指标都只从 HeadlessMatch.run 的返回值 MatchResult 派生：
  *   - 终局形态 / 胜负 / 回合数 / 天命揭牌：直接读 MatchResult 字段；
- *   - 盘面进度指标（未点亮侧数、归一节点数、听牌临界态、道损数）：读 finalState；
+ *   - 盘面进度指标（未点亮侧数、归一节点数、听牌临界态）：读 finalState；
+ *   - 血量指标（终局血量、血量归零终局）：读 finalState 与 endReason；
  *   - 压制度量 / 建设度量：读 MatchResult.stats（需 shouldCollectStats: true）。
  *
  * 口径陷阱见 docs/headless/metric-definitions.md 与 tests/core/metric-definitions.test.ts。
  */
 
-import { BoardState, PlayerId } from '@guiyuan/game/core/types/domain.js';
+import { BoardState, INITIAL_HP, PlayerId } from '@guiyuan/game/core/types/domain.js';
 import {
-  countBoardDamage,
   countBoardGuiYi,
   countUnlightedSides,
   isBoardTingPai,
@@ -26,19 +26,15 @@ import type { ClosureType, MatchResult } from './HeadlessMatch.js';
 /**
  * 盘面进度指标：还差几次行动到五行归元。
  *
- * 每侧达到点亮 (>= 1) 至少需要 (1 - level) 次单侧提升行动：
- * 虚空 0 需 1 次，道损 -1 需 2 次。因此：
+ * 每侧达到点亮 (>= 1) 至少需要 1 次单侧提升行动（节点最低为 0）：
  *
- *   actionsToGuiYuan = 未点亮侧数 + 道损数
+ *   actionsToGuiYuan = 未点亮侧数
  *
  * 它是「最少行动数」下界：假设每次行动只把一侧提升 1 级。
- * 五行归元已完成（10 侧均 >= 1）时，未点亮侧数与道损数均为 0，恒返回 0。
- *
- * 口径陷阱：听牌临界态（未点亮侧数 == 1）若唯一未点亮侧处于道损 -1，
- * 则仍需 2 次行动，而非 1 次（见 docs/headless/metric-definitions.md）。
+ * 五行归元已完成（10 侧均 >= 1）时为 0。
  */
 export function countActionsToGuiYuan(board: BoardState): number {
-  return countUnlightedSides(board) + countBoardDamage(board);
+  return countUnlightedSides(board);
 }
 
 /**
@@ -49,15 +45,9 @@ export function countActionsToGuiYuan(board: BoardState): number {
  *   atkTempoGain(opponentBefore, opponentAfter)
  *     = countActionsToGuiYuan(opponentAfter) - countActionsToGuiYuan(opponentBefore)
  *
- * 逐侧取值（由 `countActionsToGuiYuan` 的逐侧口径 `max(0, 1 - level)` 直接推出）：
- *   0 -> -1（虚空打到道损）：+1
- *   1 ->  0（点亮打回虚空）：+1
- *   2 ->  1（加持削到点亮）： 0（未点亮侧数与道损数均不变，加持吸收了这次打击）
- *   -1 已道损（封顶）：      0
- *
- * 为什么它隔离盘面价值：本函数只读盘面等级，输入是两张 `BoardState`，不接触任何
- * 分数、权重、稀有度或计分配置。`ActionResolver.resolve` 对【破】只改动对手一侧等级，
- * 因此该差值恰好等于这一次盘面扰动的节奏价值；计分轴的作用由 ticket 09 单独测量。
+ * 血量版下【破】落在对手节点的阴侧（护体）：阴侧 1 → 0 会让对手未点亮侧数 +1，
+ * 阴侧 2 → 1 或直接打中掉血时盘面进度不变。打中掉血的价值由 `damageDealt` 单独计量，
+ * 不在本函数的口径内。
  */
 export function atkTempoGain(opponentBefore: BoardState, opponentAfter: BoardState): number {
   return countActionsToGuiYuan(opponentAfter) - countActionsToGuiYuan(opponentBefore);
@@ -69,16 +59,14 @@ export function atkTempoGain(opponentBefore: BoardState, opponentAfter: BoardSta
 
 /** 单个玩家的盘面进度度量（全部由 MatchResult.finalState 派生） */
 export interface PlayerBoardMetrics {
-  /** 未点亮侧数：等级 < 1 的侧数（虚空 0 与道损 -1 都算未点亮），满分 10 侧 */
+  /** 未点亮侧数：等级 < 1 的侧数（即虚空 0），满分 10 侧 */
   readonly unlightedSides: number;
   /** 归一节点数：阴阳两侧均 >= 1 的节点数 */
   readonly guiYiNodes: number;
   /** 听牌临界态：未点亮侧数严格等于 1 */
   readonly isTingPai: boolean;
-  /** 道损数：等级为 -1 的侧数 */
-  readonly residualDamage: number;
   /**
-   * 盘面进度：还差几次行动到五行归元（未点亮侧数 + 道损数）。
+   * 盘面进度：还差几次行动到五行归元（等于未点亮侧数）。
    * 五行归元已完成时为 0。详见 `countActionsToGuiYuan` 与指标口径表。
    */
   readonly actionsToGuiYuan: number;
@@ -87,12 +75,16 @@ export interface PlayerBoardMetrics {
 /** 单局指标快照 */
 export interface MatchMetrics {
   readonly winner: PlayerId | 'DRAW' | null;
-  readonly endReason: 'GUI_YUAN' | 'MAX_ROUNDS' | null;
+  readonly endReason: MatchResult['endReason'];
   readonly closureType?: ClosureType;
   /** 五行归元终局 */
   readonly isGuiYuan: boolean;
-  /** 回合上限结算（即流局） */
-  readonly isMaxRounds: boolean;
+  /** 血量归零终局 */
+  readonly isHpZero: boolean;
+  /** 兜底回合结算终局 */
+  readonly isRoundLimit: boolean;
+  /** 终局双方剩余血量 */
+  readonly hp: Readonly<Record<PlayerId, number>>;
   /** 大回合数（先手半回合 + 后手半回合闭合为 1 大回合） */
   readonly roundsPlayed: number;
   readonly showdownOccurred: boolean;
@@ -120,7 +112,6 @@ export function deriveMatchMetrics(result: MatchResult): MatchMetrics {
       unlightedSides: countUnlightedSides(board),
       guiYiNodes: countBoardGuiYi(board),
       isTingPai: isBoardTingPai(board),
-      residualDamage: countBoardDamage(board),
       actionsToGuiYuan: countActionsToGuiYuan(board),
     };
   };
@@ -132,7 +123,9 @@ export function deriveMatchMetrics(result: MatchResult): MatchMetrics {
     endReason: result.endReason,
     closureType: result.closureType,
     isGuiYuan: result.endReason === 'GUI_YUAN',
-    isMaxRounds: result.endReason === 'MAX_ROUNDS',
+    isHpZero: result.endReason === 'HP_ZERO',
+    isRoundLimit: result.endReason === 'ROUND_LIMIT',
+    hp: { P1: finalState.players.P1.hp, P2: finalState.players.P2.hp },
     roundsPlayed: result.roundsPlayed,
     showdownOccurred: result.showdownOccurred ?? false,
     showdownSuccess: result.showdownSuccess ?? false,
@@ -158,14 +151,19 @@ export interface GameMetrics {
   readonly draws: number;
   readonly p1WinRate: number;
   readonly p2WinRate: number;
-  /** 流局率（回合上限结算率），数值等于 maxRoundsRate */
+  /** 兜底回合结算率，数值等于 maxRoundsRate */
   readonly drawRate: number;
   readonly guiYuanCount: number;
   readonly guiYuanRate: number;
+  /** 血量归零终局的场数与占比 */
+  readonly hpZeroCount: number;
+  readonly hpZeroRate: number;
   readonly maxRoundsCount: number;
   readonly maxRoundsRate: number;
   /** 平均大回合数 */
   readonly avgRounds: number;
+  /** 平均单局打掉的血量（双方终局失血之和的场均） */
+  readonly avgDamageDealt: number;
   readonly doubleGuiYuanCount: number;
   readonly doubleGuiYuanRate: number;
   readonly suddenDeathCount: number;
@@ -180,8 +178,6 @@ export interface GameMetrics {
   readonly showdownSuccessRate: number;
   readonly showdownFailCount: number;
   readonly showdownFailRate: number;
-  /** 对手残留道损：双方终局盘面残留道损的场均（自对弈对称） */
-  readonly opponentResidualDamage: number;
   /** 压制度量：每局双方压制等级下降量之和的均值（2 -> 1 记 1） */
   readonly suppressionLevels: number;
   /** 建设度量：每局双方建设等级上升量之和的均值 */
@@ -194,8 +190,10 @@ export interface GameMetricsAccumulator {
   p2Wins: number;
   draws: number;
   guiYuanCount: number;
+  hpZeroCount: number;
   maxRoundsCount: number;
   totalRounds: number;
+  totalDamageDealt: number;
   doubleGuiYuanCount: number;
   suddenDeathCount: number;
   catchupFailCount: number;
@@ -203,7 +201,6 @@ export interface GameMetricsAccumulator {
   showdownCount: number;
   showdownSuccessCount: number;
   showdownFailCount: number;
-  residualDamageTotal: number;
   suppressionLevelsTotal: number;
   suppressionMatchCount: number;
   constructionLevelsTotal: number;
@@ -217,8 +214,10 @@ export function createGameMetricsAccumulator(): GameMetricsAccumulator {
     p2Wins: 0,
     draws: 0,
     guiYuanCount: 0,
+    hpZeroCount: 0,
     maxRoundsCount: 0,
     totalRounds: 0,
+    totalDamageDealt: 0,
     doubleGuiYuanCount: 0,
     suddenDeathCount: 0,
     catchupFailCount: 0,
@@ -226,7 +225,6 @@ export function createGameMetricsAccumulator(): GameMetricsAccumulator {
     showdownCount: 0,
     showdownSuccessCount: 0,
     showdownFailCount: 0,
-    residualDamageTotal: 0,
     suppressionLevelsTotal: 0,
     suppressionMatchCount: 0,
     constructionLevelsTotal: 0,
@@ -243,9 +241,12 @@ export function accumulateMatchMetrics(acc: GameMetricsAccumulator, match: Match
   else acc.draws++;
 
   if (match.isGuiYuan) acc.guiYuanCount++;
-  if (match.isMaxRounds) acc.maxRoundsCount++;
+  if (match.isHpZero) acc.hpZeroCount++;
+  if (match.isRoundLimit) acc.maxRoundsCount++;
 
   acc.totalRounds += match.roundsPlayed;
+  // 先手 6 血、后手 7 血：失血 = 初始血量 - 终局血量
+  acc.totalDamageDealt += INITIAL_HP.P1 - match.hp.P1 + (INITIAL_HP.P2 - match.hp.P2);
 
   switch (match.closureType) {
     case 'DOUBLE_GUIYUAN':
@@ -269,8 +270,6 @@ export function accumulateMatchMetrics(acc: GameMetricsAccumulator, match: Match
     if (match.showdownSuccess) acc.showdownSuccessCount++;
     else acc.showdownFailCount++;
   }
-
-  acc.residualDamageTotal += (match.board.P1.residualDamage + match.board.P2.residualDamage) / 2;
 
   if (match.suppressionLevels) {
     acc.suppressionLevelsTotal += (match.suppressionLevels.P1 + match.suppressionLevels.P2) / 2;
@@ -297,9 +296,12 @@ export function finalizeGameMetrics(acc: GameMetricsAccumulator): GameMetrics {
     drawRate: safe(acc.maxRoundsCount),
     guiYuanCount: acc.guiYuanCount,
     guiYuanRate: safe(acc.guiYuanCount),
+    hpZeroCount: acc.hpZeroCount,
+    hpZeroRate: safe(acc.hpZeroCount),
     maxRoundsCount: acc.maxRoundsCount,
     maxRoundsRate: safe(acc.maxRoundsCount),
     avgRounds: safe(acc.totalRounds),
+    avgDamageDealt: safe(acc.totalDamageDealt),
     doubleGuiYuanCount: acc.doubleGuiYuanCount,
     doubleGuiYuanRate: safe(acc.doubleGuiYuanCount),
     suddenDeathCount: acc.suddenDeathCount,
@@ -314,7 +316,6 @@ export function finalizeGameMetrics(acc: GameMetricsAccumulator): GameMetrics {
     showdownSuccessRate: safe(acc.showdownSuccessCount),
     showdownFailCount: acc.showdownFailCount,
     showdownFailRate: safe(acc.showdownFailCount),
-    opponentResidualDamage: safe(acc.residualDamageTotal),
     suppressionLevels: meanOfCollected(acc.suppressionLevelsTotal, acc.suppressionMatchCount),
     constructionLevels: meanOfCollected(acc.constructionLevelsTotal, acc.constructionMatchCount),
   };
@@ -597,30 +598,30 @@ export function formatDominanceVerdict(
 }
 
 // ---------------------------------------------------------------------------
-// 陷阱 C 守卫：流局率必须与先后手胜率成对输出
+// 陷阱 C 守卫：兜底回合结算率必须与先后手胜率成对输出
 // ---------------------------------------------------------------------------
 
-/** 流局率输出所需的成对字段 */
+/** 兜底回合结算率输出所需的成对字段 */
 export interface DrawRateWithWinRates {
-  /** 流局率（回合上限结算率） */
+  /** 兜底回合结算率（打满兜底回合仍未分出、按血量与盘面结算的比率） */
   readonly drawRate: number;
   readonly p1WinRate?: number;
   readonly p2WinRate?: number;
 }
 
 /**
- * 守卫：单独输出流局率是禁止的——必须同时给出先后手胜率。
- * 压制型策略会同时表现为高流局率与偏离 50% 的先手胜率，两者是同一现象的两面。
+ * 守卫：单独输出兜底回合结算率是禁止的——必须同时给出先后手胜率。
+ * 压制型策略会同时表现为高兜底结算率与偏离 50% 的先手胜率，两者是同一现象的两面。
  */
 export function assertDrawRatePaired(input: DrawRateWithWinRates): void {
   if (input.p1WinRate === undefined || input.p2WinRate === undefined) {
-    throw new Error('流局率必须与先后手胜率成对输出：缺少先手胜率或后手胜率');
+    throw new Error('兜底回合结算率必须与先后手胜率成对输出：缺少先手胜率或后手胜率');
   }
 }
 
-/** 格式化流局率 + 先后手胜率；缺少任一胜率时抛错 */
+/** 格式化兜底回合结算率 + 先后手胜率；缺少任一胜率时抛错 */
 export function formatDrawRateWithWinRates(input: DrawRateWithWinRates): string {
   assertDrawRatePaired(input);
   const pct = (value: number): string => `${(value * 100).toFixed(2)}%`;
-  return `流局率 ${pct(input.drawRate)} / 先手胜率 ${pct(input.p1WinRate as number)} / 后手胜率 ${pct(input.p2WinRate as number)}`;
+  return `兜底回合结算率 ${pct(input.drawRate)} / 先手胜率 ${pct(input.p1WinRate as number)} / 后手胜率 ${pct(input.p2WinRate as number)}`;
 }

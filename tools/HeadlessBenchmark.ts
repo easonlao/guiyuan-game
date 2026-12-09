@@ -19,6 +19,7 @@ import {
 import { BALANCED_WEIGHTS } from '@guiyuan/game/core/ai/Strategy.js';
 import { POINTS_CONFIG, PointsConfig } from '@guiyuan/game/core/logic/ScoreCalculator.js';
 import { RuleSwitches } from '@guiyuan/game/core/logic/ActionCandidates.js';
+import { ROUND_LIMIT } from '@guiyuan/game/core/types/domain.js';
 
 export interface BenchmarkOptions {
   matches: number;
@@ -43,10 +44,10 @@ export interface BenchmarkMetrics extends GameMetrics {
   totalDurationMs: number;
   avgDurationMs: number;
   tps: number;
-  /** 单局 P1 平均得分（Ticket 01 指标，Metrics 模块不提供，故在此保留） */
-  avgP1Score: number;
-  /** 单局 P2 平均得分（Ticket 01 指标，Metrics 模块不提供，故在此保留） */
-  avgP2Score: number;
+  /** 终局先手平均剩余血量 */
+  avgP1Hp: number;
+  /** 终局后手平均剩余血量 */
+  avgP2Hp: number;
   heapUsedDeltaMB: number;
   heapUsedStartMB: number;
   heapUsedEndMB: number;
@@ -62,7 +63,7 @@ export class HeadlessBenchmark {
   run(options?: Partial<BenchmarkOptions>): BenchmarkMetrics {
     const totalMatches = options?.matches ?? 10000;
     const baseSeed = options?.baseSeed ?? 10000;
-    const maxRounds = options?.maxRounds ?? 30;
+    const maxRounds = options?.maxRounds ?? ROUND_LIMIT;
     const scoreConfig = options?.scoreConfig;
     const rules = options?.rules;
     const isBoardSettlement = options?.isBoardSettlement ?? false;
@@ -89,8 +90,8 @@ export class HeadlessBenchmark {
 
     // 单局统计始终采集：压制/建设度量是测量台输出的一部分
     const accumulator = createGameMetricsAccumulator();
-    let totalP1Score = 0;
-    let totalP2Score = 0;
+    let totalP1Hp = 0;
+    let totalP2Hp = 0;
 
     for (let i = 0; i < totalMatches; i++) {
       const matchResult = this.headlessMatch.run(strategyP1, strategyP2, {
@@ -103,8 +104,8 @@ export class HeadlessBenchmark {
         recordActions: false,
       });
 
-      totalP1Score += matchResult.finalP1Score;
-      totalP2Score += matchResult.finalP2Score;
+      totalP1Hp += matchResult.finalP1Hp;
+      totalP2Hp += matchResult.finalP2Hp;
       accumulateMatchMetrics(accumulator, deriveMatchMetrics(matchResult));
     }
 
@@ -118,8 +119,8 @@ export class HeadlessBenchmark {
     const tps = durationSeconds > 0 ? totalMatches / durationSeconds : 0;
 
     const gameMetrics = finalizeGameMetrics(accumulator);
-    const avgP1Score = totalMatches > 0 ? totalP1Score / totalMatches : 0;
-    const avgP2Score = totalMatches > 0 ? totalP2Score / totalMatches : 0;
+    const avgP1Hp = totalMatches > 0 ? totalP1Hp / totalMatches : 0;
+    const avgP2Hp = totalMatches > 0 ? totalP2Hp / totalMatches : 0;
 
     const heapUsedStartMB = memStart / (1024 * 1024);
     const heapUsedEndMB = memEnd / (1024 * 1024);
@@ -130,8 +131,8 @@ export class HeadlessBenchmark {
       totalDurationMs,
       avgDurationMs,
       tps,
-      avgP1Score,
-      avgP2Score,
+      avgP1Hp,
+      avgP2Hp,
       heapUsedDeltaMB,
       heapUsedStartMB,
       heapUsedEndMB,
@@ -170,15 +171,16 @@ export class HeadlessBenchmark {
       `   ├─ 常规秒结 (Sudden)   : ${metrics.suddenDeathCount.toLocaleString()} (${(metrics.suddenDeathRate * 100).toFixed(2)}%)`,
       `   ├─ 追平失败 (Catchup)  : ${metrics.catchupFailCount.toLocaleString()} (${(metrics.catchupFailRate * 100).toFixed(2)}%)`,
       `   └─ 后手直接 (P2 Direct): ${metrics.p2DirectCount.toLocaleString()} (${(metrics.p2DirectRate * 100).toFixed(2)}%)`,
+      ` 血量归零 (Hp Zero)     : ${metrics.hpZeroCount.toLocaleString()} (${(metrics.hpZeroRate * 100).toFixed(2)}%)`,
       ` 天命揭牌 (Showdown)     : ${metrics.showdownCount.toLocaleString()} (${(metrics.showdownRate * 100).toFixed(2)}%)`,
       `   ├─ 绝杀反击成功 (Win)  : ${metrics.showdownSuccessCount.toLocaleString()} (${(metrics.showdownSuccessRate * 100).toFixed(2)}%)`,
       `   └─ 追平失败 (Fail)     : ${metrics.showdownFailCount.toLocaleString()} (${(metrics.showdownFailRate * 100).toFixed(2)}%)`,
-      ` 平均分数 (Avg Score)    : P1 ${metrics.avgP1Score.toFixed(2)} / P2 ${metrics.avgP2Score.toFixed(2)}`,
-      ` 达到上限 (Max Rounds)   : ${metrics.maxRoundsCount.toLocaleString()} (${mrPct}%)`,
+      ` 平均剩余血量 (Avg Hp)  : P1 ${metrics.avgP1Hp.toFixed(2)} / P2 ${metrics.avgP2Hp.toFixed(2)}`,
+      ` 兜底结算 (Round Limit)  : ${metrics.maxRoundsCount.toLocaleString()} (${mrPct}%)`,
       ` 平均大回合数 (Avg Rounds) : ${metrics.avgRounds.toFixed(2)} 回合`,
+      ` 场均失血 (Avg Damage)  : ${metrics.avgDamageDealt.toFixed(2)} 血`,
       '-----------------------------------------------------------------',
       ' 【盘面与压制】',
-      ` 对手残留道损 (Residual) : ${metrics.opponentResidualDamage.toFixed(2)}`,
       ` 压制度量 (Suppression)  : ${metrics.suppressionLevels.toFixed(2)} 级`,
       ` 建设度量 (Construction) : ${metrics.constructionLevels.toFixed(2)} 级`,
       '-----------------------------------------------------------------',
