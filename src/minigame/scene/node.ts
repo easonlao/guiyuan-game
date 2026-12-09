@@ -31,6 +31,8 @@ export class Node {
 
   public onTouchStart?: TouchHandler;
   public onTouchEnd?: TouchHandler;
+  /** 触摸被系统收回（来电 / 切后台 / 手势取消）时触发：只用来复位按压态，不得当作点击。 */
+  public onTouchCancel?: () => void;
   public onTap?: TouchHandler;
   public onHoverEnter?: TouchHandler;
   public onHoverLeave?: TouchHandler;

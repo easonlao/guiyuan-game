@@ -3,7 +3,10 @@ import { GameScene } from '@guiyuan/game/minigame/game-scene.js';
 import { BATTLE_BG_SIZE } from '@guiyuan/game/minigame/character-atlas-loader.js';
 import { HD_ATLAS_COLUMNS, HD_ATLAS_ROWS } from '@guiyuan/game/minigame/character-sprite.js';
 import { Container } from '@guiyuan/game/minigame/scene/container.js';
-import { InputManager } from '@guiyuan/game/minigame/scene/input-manager.js';
+import {
+  bindBrowserTouchCancel,
+  InputManager,
+} from '@guiyuan/game/minigame/scene/input-manager.js';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game');
 if (canvas === null) throw new Error('找不到对局 Canvas');
@@ -97,9 +100,11 @@ canvas.addEventListener('pointerleave', () => {
   if (activePointer !== null) return;
   input.handlePointerLeave();
 });
-canvas.addEventListener('pointercancel', () => {
+// 浏览器没有 `wx.onTouchCancel`：`pointercancel` 优先（切标签页 / 系统手势），
+// 旧宿主没有指针事件时退化成 `touchend` + `window` 的 `blur`，用来复位卡住的按压态。
+bindBrowserTouchCancel(canvas, window, () => {
   activePointer = null;
-  input.handleTouchEnd(-1, -1);
+  input.handleTouchCancel();
   input.handlePointerLeave();
 });
 canvas.addEventListener('keydown', (event) => {

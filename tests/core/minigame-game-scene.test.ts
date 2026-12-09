@@ -1000,6 +1000,34 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
     expect(scene.phase).toBe('awaiting-player');
     expect(activeLines(scene)).toEqual(['generation:WOOD->FIRE', 'attack:WOOD->EARTH']);
   });
+  it('来电 / 切后台收回触摸：按住预览收尾、按钮不卡在按下态、不结算', () => {
+    const scene = new GameScene({
+      ...FAST_TIMING,
+      initialState: gameStateWith({
+        P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+      }),
+      prng: scriptedPrng([0]),
+    });
+    const input = new InputManager(scene);
+    scene.start();
+    advance(scene, 0.15);
+    expect(scene.phase).toBe('awaiting-player');
+
+    const button = findButton(scene, '破 · 攻土');
+    pressButton(input, button);
+    expect(button.isPressed).toBe(true);
+    expect(scene.board.preview).not.toBeNull();
+    expect(scene.lastAction.isPreview).toBe(true);
+
+    // 触摸被系统收回：预览与按压态一起复位，但不当作抬指结算。
+    input.handleTouchCancel();
+    expect(button.isPressed).toBe(false);
+    expect(scene.board.preview).toBeNull();
+    expect(scene.lastAction.isPreview).toBe(false);
+    expect(scene.phase).toBe('awaiting-player');
+    expect(activeLines(scene)).toEqual(['generation:WOOD->FIRE', 'attack:WOOD->EARTH']);
+  });
 
   it('破：幽灵态与结算后的盘面逐侧一致', () => {
     const scene = new GameScene({

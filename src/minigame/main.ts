@@ -27,6 +27,8 @@ declare const wx: WechatCharacterImageHost & {
   getMenuButtonBoundingClientRect?: () => { bottom: number };
   onTouchStart: (callback: (e: TouchEventLike) => void) => void;
   onTouchEnd: (callback: (e: TouchEventLike) => void) => void;
+  /** 可选：旧基础库没有触摸取消，`InputManager` 会跳过绑定。 */
+  onTouchCancel?: (callback: (e: TouchEventLike) => void) => void;
 };
 
 /**

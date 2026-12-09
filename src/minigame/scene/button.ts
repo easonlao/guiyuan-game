@@ -96,6 +96,8 @@ export class Button extends Node {
     // `InputManager` 派发触摸与悬停事件，这里统一包一层状态守卫避免重复触发。
     this.onTouchStart = () => this.press();
     this.onTouchEnd = () => this.release();
+    // 触摸被系统收回（来电 / 切后台）：复位按压态，但不触发 `onTap`。
+    this.onTouchCancel = () => this.release();
     this.onHoverEnter = () => this.enterHover();
     this.onHoverLeave = () => this.leaveHover();
     this.onTap = () => {

@@ -10,6 +10,8 @@ export interface TouchEventLike {
 export interface TouchEventSource {
   onTouchStart(callback: (event: TouchEventLike) => void): void;
   onTouchEnd(callback: (event: TouchEventLike) => void): void;
+  /** 可选：宿主支持触摸取消时提供（`wx.onTouchCancel`）。 */
+  onTouchCancel?(callback: (event: TouchEventLike) => void): void;
 }
 
 /**
@@ -41,6 +43,23 @@ export class InputManager {
     pressed?.onTouchEnd?.(screenX, screenY);
     if (pressed !== null && pressed === target) {
       pressed.onTap?.(screenX, screenY);
+    }
+  }
+
+  /**
+   * 触摸被系统收回（来电 / 切后台 / 手势被系统接管）：只复位按压态，**不**当作抬起也不发 `onTap`。
+   * 复位整棵子树而不是只复位按下节点：丢事件时按压态可能已经与 `pressedNode` 不一致。
+   */
+  public handleTouchCancel(): void {
+    this.pressedNode = null;
+    this.cancelPressed(this.stage);
+  }
+
+  /** 递归通知子树里的节点取消按压（`Button` 借此复位 `_pressed` 与按压缩放）。 */
+  private cancelPressed(node: Node): void {
+    node.onTouchCancel?.();
+    for (const child of node.children) {
+      this.cancelPressed(child);
     }
   }
 
@@ -83,6 +102,9 @@ export class InputManager {
         this.handleTouchEnd(point.x, point.y);
       }
     });
+    if (typeof source.onTouchCancel === 'function') {
+      source.onTouchCancel(() => this.handleTouchCancel());
+    }
   }
 }
 
@@ -97,4 +119,27 @@ function firstTouch(
   const fallback = preferChanged ? event.touches : event.changedTouches;
   const touch = primary?.[0] ?? fallback?.[0];
   return touch === undefined ? null : { x: touch.clientX, y: touch.clientY };
+}
+
+/** 浏览器 / 预览端的事件目标（`EventTarget` 的结构子集，便于测试注入）。 */
+export interface CancelEventTarget {
+  addEventListener(type: string, listener: () => void): void;
+}
+
+/**
+ * 浏览器 / 预览端的取消兜底：微信端走 `wx.onTouchCancel`（见 `bindTouchEvents`），
+ * 这里对应 `pointercancel`；宿主没有指针事件时退化成 `touchend` + `window` 的 `blur`。
+ */
+export function bindBrowserTouchCancel(
+  canvas: CancelEventTarget | null,
+  windowHost: CancelEventTarget | null,
+  onCancel: () => void,
+): void {
+  if (canvas !== null) {
+    canvas.addEventListener('pointercancel', onCancel);
+    if (typeof globalThis.PointerEvent === 'undefined') {
+      canvas.addEventListener('touchend', onCancel);
+    }
+  }
+  windowHost?.addEventListener('blur', onCancel);
 }
