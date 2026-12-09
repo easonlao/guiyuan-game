@@ -59,3 +59,13 @@ minigame/project.private.config.json
 # `!.worktrees/.gitkeep` 静默失效（gitignore(5)）。
 .worktrees/*
 !.worktrees/.gitkeep
+# 本机工具目录与本地快照（不入库）
+# .alma-snapshots：本机工具生成的快照库，内容随本机操作不断变化，只对本机有意义。
+.alma-snapshots
+# .ohmygame/ 与 ohmygame.json：工具自动生成的本机配置，与项目源码无关，其他机器用不上。
+.ohmygame/
+ohmygame.json
+# guiyuan_hd_upgrade_work_dev.zip：外部送来的一次性改动包，不是源码；包内图集已在库中，原件已移到仓库外。
+guiyuan_hd_upgrade_work_dev.zip
+# canvas/：画布工具自动生成的工作区，目前只有一块空画板；项目文档与设计另有归宿，不走这里。
+canvas/
