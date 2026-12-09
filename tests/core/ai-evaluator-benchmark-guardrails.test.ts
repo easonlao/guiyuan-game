@@ -2,12 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { ActionType, WuXing, Polarity, TIAN_GAN_LIST } from '../../src/core/types/domain.js';
 import { createInitialGameState } from '../../src/core/logic/State.js';
 import { gameStateWith } from '../../tools/BoardFixture.js';
-import { ActionEvaluator } from '../../src/core/ai/ActionEvaluator.js';
+import { ActionEvaluator, DEFAULT_STRATEGY_WEIGHTS } from '../../src/core/ai/ActionEvaluator.js';
 import {
   balancedStrategy,
   rushGuiyuanStrategy,
   aggressiveStrategy,
-  defensiveStrategy,
 } from '../../src/core/ai/Strategy.js';
 import { HeadlessBenchmark } from '../../tools/HeadlessBenchmark.js';
 import { checkGuardrailBand } from '../../tools/GuardrailBand.js';
@@ -41,11 +40,9 @@ describe('Ticket 03: 策略 AI 价值评估器对接与平衡性基线验收', (
       expect(convertScore.breakdown.scoreDeltaPoints).toBe(150);
     });
 
-    it('balances attack suppression value when opponent node is damaged', () => {
-      const state = createInitialGameState();
-      // ATK WOOD -> EARTH：行为分 40 + 攻击状态分。
-      // 工单 06 采纳进度定价后，对手盘面 0 个归一节点 → ×0.3：round(300 × 0.3) = 90。
-      // 故 40 + 90 = 130（采纳前为 340）。
+    it('values an attack by the HP it actually takes off the opponent', () => {
+      // 对手土·阳已点亮、阴侧为空：挡不住，破打中 1 下。
+      const state = gameStateWith({ P2: { [WuXing.EARTH]: { yin: 0, yang: 1 } } });
       const atkAction = {
         actionType: ActionType.ATK,
         player: 'P1' as const,
@@ -54,42 +51,19 @@ describe('Ticket 03: 策略 AI 价值评估器对接与平衡性基线验收', (
       };
 
       const score = evaluator.evaluate(state, jiaWoodYang, atkAction);
-      expect(score.breakdown.scoreDeltaPoints).toBe(130);
-      expect(score.breakdown.suppressionScore).toBeGreaterThan(0);
+      expect(score.breakdown.hpScore).toBe(DEFAULT_STRATEGY_WEIGHTS.hpDamage);
+      expect(score.breakdown.hpScore).toBeGreaterThan(0);
+
+      // 对手土·阴为 1：被挡下，一滴血都没打进去。
+      const blocked = gameStateWith({ P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } } });
+      const blockedScore = evaluator.evaluate(blocked, jiaWoodYang, atkAction);
+      expect(blockedScore.breakdown.hpScore).toBe(0);
+      // 被挡下的一下仍然削掉了对方阴侧，压制项不为 0。
+      expect(blockedScore.breakdown.suppressionScore).toBeGreaterThan(0);
     });
   });
 
   describe('2. 各项预设策略行为倾向验证', () => {
-    it('defensive strategy prioritizes self repair over attack', () => {
-      const dingFireYin = TIAN_GAN_LIST[3];
-
-      const dilemmaState = gameStateWith({
-        P1: {
-          [WuXing.WOOD]: { yin: 1, yang: 1 },
-          [WuXing.FIRE]: { yin: -1, yang: 0 },
-        },
-        P2: { [WuXing.EARTH]: { yin: 1, yang: 1 } },
-      });
-
-      const repairOption = {
-        actionType: ActionType.AUTO,
-        player: 'P1' as const,
-        element: WuXing.FIRE,
-        polarity: Polarity.YIN,
-      };
-
-      const attackOption = {
-        actionType: ActionType.BURST_ATK,
-        player: 'P1' as const,
-        sourceElement: WuXing.WOOD,
-        consumePolarity: Polarity.YANG,
-        polarity: Polarity.YIN,
-      };
-
-      const choice = defensiveStrategy(dilemmaState, dingFireYin, [repairOption, attackOption]);
-      expect(choice.actionType).toBe(ActionType.AUTO);
-    });
-
     it('aggressive strategy prioritizes opponent disruption', () => {
       const dingFireYin = TIAN_GAN_LIST[3];
 
@@ -146,7 +120,7 @@ describe('Ticket 03: 策略 AI 价值评估器对接与平衡性基线验收', (
   });
 
   describe('3. live 启发式预设护栏基线推演验收', () => {
-    it('satisfies the live heuristic-preset guardrails: GuiYuan rate between 89% and 95%, fair win rates, low GC delta', () => {
+    it('satisfies the live heuristic-preset guardrails: GuiYuan and HP-win rates balanced, fair win rates, sane game length, low GC delta', () => {
       const benchmark = new HeadlessBenchmark();
       // Run 500 matches verification sample
       const metrics = benchmark.run({
@@ -155,17 +129,17 @@ describe('Ticket 03: 策略 AI 价值评估器对接与平衡性基线验收', (
         strategyP2: balancedStrategy,
       });
 
-      // 护栏 1/3/内存：与带比较的唯一实现是 `checkGuardrailBand`
-      // （`tools/GuardrailBand.ts`）。本测试只调用谓词、不与任何数字比较，
-      // 因此没有可硬编码的副本。锚点 = 500 局平衡自对弈、baseSeed 默认 10000、
-      // maxRounds 默认 30 下的实测 90.40%（同口径先手 50.40%）。带为何取
-      // 0.89 / 0.95 / 0.47 / 0.51（把「无进度定价」的回退 88.40% / 51.20% 挡在带外）
-      // 见 GuardrailBand.ts 的常量注释与 ADR 0011。失败时 `toEqual([])` 的 diff
+      // 护栏：与带比较的唯一实现是 `checkGuardrailBand`（`tools/GuardrailBand.ts`）。
+      // 本测试只调用谓词、不与任何数字比较，因此没有可硬编码的副本。
+      // 血量版护栏的四个指标是 归元率 / 先手胜率 / 平均回合数 / 堆内存增量；
+      // 带的中心取启发式 AI 实测值（500 局平衡自对弈、baseSeed 默认 10000），
+      // 依据见 GuardrailBand.ts 的头注释。失败时 `toEqual([])` 的 diff
       // 会列出每条违规的 bound / actual / boundValue。
       expect(
         checkGuardrailBand({
           guiYuanRate: metrics.guiYuanRate,
           p1WinRate: metrics.p1WinRate,
+          avgRounds: metrics.avgRounds,
           heapUsedDeltaMB: metrics.heapUsedDeltaMB,
         }),
       ).toEqual([]);
