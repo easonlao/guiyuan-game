@@ -1,7 +1,12 @@
 /**
- * 归元弈 (Guiyuan) - 双轨制计分器 (ScoreCalculator)
- * 纯 TS 规范，实现 ADR 0002 规定的行为分与状态分双轨制结算、
- * 2.5 倍攻击压制加成
+ * 归元弈 (Guiyuan) - 动作启发式估值表 (ScoreCalculator)
+ *
+ * 2026-12 起游戏**取消分数系统**：这里算出的数不再是游戏分数，不进 `GameState`、不参与胜负。
+ * 它只剩一个用途——给 AI 动作估值器 (`ActionEvaluator`) 提供「行为分 + 状态分」这一路启发式，
+ * 与盘面权重相加后决定电脑对手选哪一招。胜负只由血量与归元决定（见 `ActionResolver`）。
+ *
+ * 道损档 (-1) 已取消，原「修复道损 / 致道损 / 终局道损惩罚」三项永远为 0，已删除。
+ * 文件名与类名沿用历史，避免为改名牵动大量引用。
  */
 
 import { ActionType, NodeLevel, Polarity } from '../types/domain.js';
@@ -16,19 +21,14 @@ export interface ActionPointsConfig {
 }
 
 export interface StateChangePointsConfig {
-  readonly REPAIR_DMG: { readonly yang: number; readonly yin: number };
   readonly LIGHT_UP: number;
   readonly BLESSING: number;
-  readonly CAUSE_DMG: { readonly yang: number; readonly yin: number };
   readonly BREAK_LIGHT: { readonly yang: number; readonly yin: number };
   readonly WEAKEN: number;
 }
 
 /**
- * 攻击进度定价（ticket 05 候选 A，ticket 06 采纳进生产）。
- *
- * 攻击状态分（CAUSE_DMG / BREAK_LIGHT / WEAKEN）乘以
- *   `floor + span × (行动前对手盘面归一节点数 / 5)`。
+ * 攻击进度定价：攻击状态分乘以 `floor + span × (行动前对手盘面归一节点数 / 5)`。
  * 未配置时恒等（factor = 1），供测试与对照配置使用。
  */
 export interface AttackProgressScale {
@@ -40,19 +40,15 @@ export interface PointsConfig {
   readonly ACTION: ActionPointsConfig;
   readonly STATE_CHANGE: StateChangePointsConfig;
   readonly GUI_YI_MILESTONE?: number;
-  readonly DAMAGE_PENALTY?: number;
   /** 攻击进度定价；缺省不配置（恒等）。见 `AttackProgressScale`。 */
   readonly ATTACK_PROGRESS_SCALE?: AttackProgressScale;
 }
 
-/** 节点归一里程碑奖励常量 (+60分) */
+/** 节点归一里程碑常量 (+60) */
 export const GUI_YI_MILESTONE = 60;
 
-/** 终局残留道损惩罚常量 (-50分/道损) */
-export const DAMAGE_PENALTY = 50;
-
 /**
- * ADR 0002 形式化计分配置表
+ * AI 启发式估值配置表
  */
 export const POINTS_CONFIG: PointsConfig = {
   // 【行为分】执行动作的基础分
@@ -60,43 +56,32 @@ export const POINTS_CONFIG: PointsConfig = {
     AUTO: 0,
     CONVERT: 50,
     // burst-plus-two 后【强化】单次作用两级并给连动，【化】成了唯一安全的单级相生建设路径。
-    // 平衡重调把【化】的行为分从 30 抬到 160，缓和 AI 对爆发的过度偏好，
-    // 并让【平衡】对【激进压制】重新持平（理由见 ADR 0016 / ADR 0017）。
     TRANS: 160,
     ATK: 40,
     BURST: 100,
     BURST_ATK: 80,
   },
 
-  // 【状态分】节点状态变化的分数（已硬编码 2.5 倍攻击压制得分）
+  // 【状态分】节点状态变化的分值
   STATE_CHANGE: {
     // 己方建设提升
-    REPAIR_DMG: { yang: 200, yin: 200 }, // -1 -> 0 修复道损
     LIGHT_UP: 100, // 0 -> 1 点亮虚空
     BLESSING: 200, // 1 -> 2 加持（归一）
 
-    // 敌方状态破坏（2.5倍强化）
-    CAUSE_DMG: { yang: 300, yin: 250 }, // 0 -> -1 致道损
+    // 敌方状态破坏
     BREAK_LIGHT: { yang: 200, yin: 150 }, // 1 -> 0 破点亮
     WEAKEN: 200, // 2 -> 1 削弱加持
   },
 
-  // 节点归一里程碑奖励分
+  // 节点归一里程碑奖励
   GUI_YI_MILESTONE: 60,
 
-  // 终局残留道损扣分
-  DAMAGE_PENALTY: 50,
-
-  // 攻击进度定价（ticket 06 采纳 ticket 05 候选 A）：
-  // 攻击状态分乘以 floor + span × (行动前对手归一节点数 / 5)，
-  // 让压制的相对回报随对手归一进度上升、在对手尚未归一时下降。
-  // 采纳记录与四标准证据见 docs/adr/0011-balance-route-fix-rules.md 追加节。
+  // 攻击进度定价：攻击状态分乘以 floor + span × (行动前对手归一节点数 / 5)。
   ATTACK_PROGRESS_SCALE: { floor: 0.3, span: 0.9 },
 };
 
 export class ScoreCalculator {
   static readonly GUI_YI_MILESTONE = 60;
-  static readonly DAMAGE_PENALTY = 50;
 
   constructor(public readonly config: PointsConfig = POINTS_CONFIG) {}
 
@@ -104,12 +89,8 @@ export class ScoreCalculator {
     return this.config.GUI_YI_MILESTONE ?? GUI_YI_MILESTONE;
   }
 
-  get damagePenalty(): number {
-    return this.config.DAMAGE_PENALTY ?? DAMAGE_PENALTY;
-  }
-
   /**
-   * 计算节点归一里程碑奖励分
+   * 计算节点归一里程碑奖励
    * @param count 达成归一的节点数量（增量）
    */
   calculateGuiYiMilestonePoints(count: number): number {
@@ -117,25 +98,17 @@ export class ScoreCalculator {
   }
 
   /**
-   * 计算终局道损扣分
-   * @param damageCount 残留道损总数量（每个阴或阳为 -1 记 1 个道损）
-   */
-  calculateDamagePenalty(damageCount: number): number {
-    return damageCount * this.damagePenalty;
-  }
-
-  /**
    * 计算指定动作的行为基础分
    */
   calculateActionPoints(actionType: ActionType): number {
     // `ACTION` 只声明有基础分的动作；消散 (DISSIPATE) 与过牌 (PASS) 由规则
-    // 强制计 0 分，不在配置内，查不到即回退 0。
+    // 强制计 0，不在配置内，查不到即回退 0。
     const actionPoints: Partial<Record<ActionType, number>> = this.config.ACTION;
     return actionPoints[actionType] ?? 0;
   }
 
   /**
-   * 攻击进度定价系数（ticket 05 候选 A）。
+   * 攻击进度定价系数。
    *
    * 以行动前对手盘面已归一节点数（0–5）线性插值：`floor + span × (count / 5)`。
    * 未配置 `ATTACK_PROGRESS_SCALE` 时返回恒等 1。调用方负责四舍五入与只作用于攻击状态分。
@@ -161,18 +134,12 @@ export class ScoreCalculator {
     polarity: Polarity = Polarity.YANG,
     isAttack: boolean = false,
   ): number {
-    // Stryker disable next-line BlockStatement: prevLevel===newLevel 时后续各分支均不命中、末尾同样返回 0，提前返回被完全吸收（等价）
     if (prevLevel === newLevel) {
       return 0;
     }
 
     if (isAttack) {
       // 敌方状态破坏
-      if (prevLevel === 0 && newLevel === -1) {
-        return polarity === Polarity.YANG
-          ? this.config.STATE_CHANGE.CAUSE_DMG.yang
-          : this.config.STATE_CHANGE.CAUSE_DMG.yin;
-      }
       if (prevLevel === 1 && newLevel === 0) {
         return polarity === Polarity.YANG
           ? this.config.STATE_CHANGE.BREAK_LIGHT.yang
@@ -185,11 +152,6 @@ export class ScoreCalculator {
     }
 
     // 己方建设提升
-    if (prevLevel === -1 && newLevel === 0) {
-      return polarity === Polarity.YANG
-        ? this.config.STATE_CHANGE.REPAIR_DMG.yang
-        : this.config.STATE_CHANGE.REPAIR_DMG.yin;
-    }
     if (prevLevel === 0 && newLevel === 1) {
       return this.config.STATE_CHANGE.LIGHT_UP;
     }

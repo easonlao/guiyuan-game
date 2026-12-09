@@ -33,15 +33,16 @@ export function getPlusTargetPolarity(node: NodeData): Polarity | null {
 }
 
 /**
- * 获取减法（相克）候选目标极性
- * 遵循阴干优先规则：
- * 若对手阴侧未降至最低（> -1），优先压制阴侧；若对手阴侧已为道损（= -1）且阳侧 > -1，压制阳侧；均已达下限则无有效目标。
+ * 获取减法（相克）候选的目标侧 —— 「阴挡刀」规则：
+ * 对手该节点阴侧 ≥ 1 时，攻击落在阴侧（被挡下，阴侧 -1、不掉血）；
+ * 阴侧 = 0 时落在阳侧（突破护体，对手掉 1 血）。
+ * 双侧都为 0 时无有效目标（既挡不了、也没有可掉的阳侧），返回 null。
  */
 export function getMinusTargetPolarity(node: NodeData): Polarity | null {
-  if (node.yin > -1) {
+  if (node.yin >= 1) {
     return Polarity.YIN;
   }
-  if (node.yang > -1) {
+  if (node.yang > 0) {
     return Polarity.YANG;
   }
   return null;
@@ -89,7 +90,7 @@ export function getAvailableActions(
   const stemNode = playerBoard[stemElement];
   const stemLevel = stemNode[stemPolarity];
 
-  // 1. 低位态：若对应节点侧处于虚空 (0) 或道损 (-1)，必须且只能执行自动吸纳 (AUTO)
+  // 1. 低位态：若对应节点侧处于虚空 (0)，必须且只能执行自动吸纳 (AUTO)
   if (stemLevel <= 0) {
     return [
       {
@@ -117,7 +118,7 @@ export function getAvailableActions(
 
   // 3. 中位态：当对应节点侧已点亮 (1) 或加持 (2) 时，玩家享有完整自主决策权
   if (stemLevel >= 1) {
-    // 2.1 调息 (CONVERT): 仅当对侧处于低位态 (<= 0) 时转到同一元素的另一极性
+    // 2.1 调息 (CONVERT): 仅当对侧处于低位态 (== 0) 时转到同一元素的另一极性
     const oppositePolarity = getOppositePolarity(stemPolarity);
     if (stemNode[oppositePolarity] <= 0) {
       actions.push({
@@ -128,7 +129,8 @@ export function getAvailableActions(
       });
     }
 
-    // 2.2 若为阳天干，且目标克制节点未达下限，支持相克破 (ATK)
+    // 2.2 若为阳天干，且相克目标有可攻击的一侧（阴侧护体或阳侧本体），支持相克破 (ATK)。
+    // 目标双侧都为 0 时不可用（见 getMinusTargetPolarity）。
     if (stemPolarity === Polarity.YANG) {
       const keEl = OVERCOMING_CYCLE[stemElement];
       const targetPolarity = getMinusTargetPolarity(opponentBoard[keEl]);
@@ -171,9 +173,9 @@ export function getAvailableActions(
       consumePolarity: Polarity.YIN,
     });
 
-    // 3.2 强破 (BURST_ATK): 消耗阳侧，削弱相克节点。
-    // 门槛只看源节点归一：相克目标即使已是 (-1, -1) 道损也仍可发动（见底即止），
-    // 目标侧在解析时逐次决定，候选不再预先钉死 polarity。
+    // 3.2 强破 (BURST_ATK): 消耗阳侧，对同一目标连打 2 次。
+    // 门槛只看源节点归一：目标双侧都为 0 时两下都落空（仍付出阳侧 -1 的代价），
+    // 目标侧在解析时逐次决定，候选不预先钉死 polarity。
     actions.push({
       actionType: ActionType.BURST_ATK,
       player: playerId,

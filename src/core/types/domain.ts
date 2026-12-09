@@ -1,5 +1,5 @@
 /**
- * 归元弈 (Guiyuan) - 核心领域模型与类型契约
+ * 归元弈 (Guiyuan) - 领域模型与类型契约
  * 遵循 GLOSSARY.md 与 HLD.md 定义的规范
  */
 
@@ -25,15 +25,13 @@ export function getOppositePolarity(polarity: Polarity): Polarity {
 
 /**
  * 节点一侧的状态数值 (NodeLevel)
- * -1: 道损 (DAMAGE)
  *  0: 虚空 (VOID)
  *  1: 点亮 (LIT)
  *  2: 加持 (BLESSED)
  */
-export type NodeLevel = -1 | 0 | 1 | 2;
+export type NodeLevel = 0 | 1 | 2;
 
 export const NodeLevelEnum = {
-  DAMAGE: -1 as NodeLevel,
   VOID: 0 as NodeLevel,
   LIT: 1 as NodeLevel,
   BLESSED: 2 as NodeLevel,
@@ -63,9 +61,21 @@ export enum ActionType {
 /** 玩家代号 */
 export type PlayerId = 'P1' | 'P2';
 
+/**
+ * 血量与回合兜底的规则常量（取值以本文件为准）：
+ *   - 先手 (P1) 6 血、后手 (P2) 7 血，血量归零即判负；
+ *   - 平时无回合上限；打到第 `ROUND_LIMIT` 个大回合闭合仍未分出胜负，才走兜底结算。
+ */
+export const INITIAL_HP: Readonly<Record<PlayerId, number>> = {
+  P1: 6,
+  P2: 7,
+};
+export const ROUND_LIMIT = 80;
+
 /** 单个玩家状态 */
 export interface PlayerState {
-  readonly score: number;
+  /** 剩余血量；归零即判负。 */
+  readonly hp: number;
   readonly board: BoardState;
 }
 
@@ -108,16 +118,20 @@ export const OVERCOMING_CYCLE: Readonly<Record<WuXing, WuXing>> = {
   [WuXing.METAL]: WuXing.WOOD,
 };
 
+/** 终局原因：归元胜 / 血量归零（血胜）/ 80 回合兜底结算。 */
+export type EndReason = 'GUI_YUAN' | 'HP_ZERO' | 'ROUND_LIMIT';
+
 /** 全局只读游戏状态 */
 export interface GameState {
   readonly round: number;
+  /** 兜底结算回合数：到这一回合仍未分出胜负则比剩余血量 → 未点亮侧数 → 平。 */
   readonly maxRounds: number;
   readonly currentPlayer: PlayerId;
   readonly players: Readonly<Record<PlayerId, PlayerState>>;
   readonly currentTianGan: TianGanInfo | null;
   readonly isGameOver: boolean;
   readonly winner: PlayerId | 'DRAW' | null;
-  readonly endReason: 'GUI_YUAN' | 'MAX_ROUNDS' | null;
+  readonly endReason: EndReason | null;
   readonly lockedGuiYuan?: Readonly<Record<PlayerId, boolean>>;
 }
 
@@ -136,7 +150,12 @@ export interface ActionPayload {
 export interface ActionResult {
   readonly nextState: GameState;
   readonly success: boolean;
+  /**
+   * 启发式估值分：只供 AI 动作估值使用，不是游戏分数，不进 `GameState`、不参与胜负。
+   */
   readonly scoreDelta: number;
+  /** 本次动作实际打掉对手的血量（被挡下或落空为 0）。 */
+  readonly damageDealt: number;
   readonly extraTurn: boolean;
   readonly message?: string;
 }
