@@ -11,13 +11,17 @@ import type { RuleSwitches } from '../logic/ActionCandidates.js';
 import { isBoardGuiYuan, isNodeGuiYi, isNodeKangJi } from '../logic/State.js';
 
 export const DEFAULT_STRATEGY_WEIGHTS: StrategyWeights = {
-  repairDamage: 120,
-  reachGuiYi: 90,
   lightVoid: 40,
+  reachGuiYi: 90,
   reachKangJi: 30,
   guiyuanProgress: 35,
   breakOpponentGuiYi: 80,
-  causeDamage: 60,
+  /**
+   * 每打中对手 1 点血的价值取 600：2026-12-09 实测 500 局平衡自对弈为
+   * 归元 54.4% / 血胜 45.6% / 先手 47.2% / 平均 15.48 回合，最贴近 MCTS 的
+   * 48.1% / 51.9% / 49.1% / 16.3 回合；护栏区间以 AI 实测为准，不按 MCTS 定。
+   */
+  hpDamage: 600,
   suppressNode: 30,
   burstExtraTurn: 70,
   scoreDeltaWeight: 1,
@@ -50,7 +54,7 @@ export class ActionEvaluator {
         action,
         score: -999999,
         breakdown: {
-          repairScore: 0,
+          hpScore: 0,
           unityScore: 0,
           suppressionScore: 0,
           burstScore: 0,
@@ -71,15 +75,13 @@ export class ActionEvaluator {
 
     const elements = Object.values(WuXing);
 
-    // 1. 自保 / 修复 (-1 -> 0 / 1)
-    let repairScore = 0;
-    for (const el of elements) {
-      if (prevActive[el].yin === -1 && nextActive[el].yin > -1) {
-        repairScore += weights.repairDamage;
-      }
-      if (prevActive[el].yang === -1 && nextActive[el].yang > -1) {
-        repairScore += weights.repairDamage;
-      }
+    // 1. 打进血量：本招实际打掉对手多少血（被阴侧挡下记 0）。
+    //    这是血量版里攻击的主要价值来源。估值器目前没有单独的「防守」项：
+    //    保持己方阴侧 ≥ 1 不直接计分，只有攻击时削掉对方阴侧才通过下面的盘面项计分。
+    let hpScore = result.damageDealt * weights.hpDamage;
+    // 击杀（把对手血量打到 0）按终局胜处理
+    if (result.nextState.isGameOver && result.nextState.winner === activePlayerId) {
+      hpScore += weights.winReward ?? 500;
     }
 
     // 2. 归元推进
@@ -148,14 +150,6 @@ export class ActionEvaluator {
         suppressionScore += weights.breakOpponentGuiYi;
       }
 
-      // 造成对方道损 (从 >= 0 降至 -1)
-      if (prevOpNode.yin >= 0 && nextOpNode.yin === -1) {
-        suppressionScore += weights.causeDamage;
-      }
-      if (prevOpNode.yang >= 0 && nextOpNode.yang === -1) {
-        suppressionScore += weights.causeDamage;
-      }
-
       // 普通降级压制 (2 -> 1, 1 -> 0, 等)
       if (nextOpNode.yin < prevOpNode.yin) {
         const diff = prevOpNode.yin - nextOpNode.yin;
@@ -182,13 +176,13 @@ export class ActionEvaluator {
     const biasScore = weights.baseActionBias?.[action.actionType] ?? 0;
 
     const totalScore =
-      repairScore + unityScore + suppressionScore + burstScore + scoreDeltaPoints + biasScore;
+      hpScore + unityScore + suppressionScore + burstScore + scoreDeltaPoints + biasScore;
 
     return {
       action,
       score: totalScore,
       breakdown: {
-        repairScore,
+        hpScore,
         unityScore,
         suppressionScore,
         burstScore,

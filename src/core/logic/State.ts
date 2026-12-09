@@ -9,9 +9,12 @@ import {
   BoardState,
   PlayerState,
   GameState,
+  PlayerId,
   NodeLevel,
   TianGanInfo,
   GENERATION_CYCLE,
+  INITIAL_HP,
+  ROUND_LIMIT,
 } from '../types/domain.js';
 
 /** 创建空白五行棋盘 (所有节点阴阳均为虚空 0) */
@@ -25,23 +28,23 @@ export function createEmptyBoard(): BoardState {
   };
 }
 
-/** 创建初始玩家状态 */
-export function createInitialPlayer(): PlayerState {
+/** 创建初始玩家状态：血量按座次（先手 6、后手 7），盘面全空。 */
+export function createInitialPlayer(player: PlayerId): PlayerState {
   return {
-    score: 0,
+    hp: INITIAL_HP[player],
     board: createEmptyBoard(),
   };
 }
 
-/** 创建初始全局游戏状态 */
-export function createInitialGameState(maxRounds = 30): GameState {
+/** 创建初始全局游戏状态；`maxRounds` 是兜底结算回合数（默认 80），平时无回合上限。 */
+export function createInitialGameState(maxRounds: number = ROUND_LIMIT): GameState {
   return {
     round: 1,
     maxRounds,
     currentPlayer: 'P1',
     players: {
-      P1: createInitialPlayer(),
-      P2: createInitialPlayer(),
+      P1: createInitialPlayer('P1'),
+      P2: createInitialPlayer('P2'),
     },
     currentTianGan: null,
     isGameOver: false,
@@ -84,7 +87,7 @@ export function countLightedSides(board: BoardState): number {
 }
 
 /**
- * 统计盘面上未点亮 (< 1，包含虚空 0 与道损 -1) 的侧数
+ * 统计盘面上未点亮 (< 1，即虚空 0) 的侧数
  */
 export function countUnlightedSides(board: BoardState): number {
   return 10 - countLightedSides(board);
@@ -126,7 +129,7 @@ export function getUnlightedSide(
  * 补全点亮盘面上唯一的未点亮侧（使其等级达到 >= 1）
  *
  * 规则（遵循 ADR 0007 与 GDD 规则）：
- * 1. 目标侧当前等级提升 1 级后必须 >= 1（若当前为道损 -1，提升 1 级仅为 0 仍未点亮，故道损无法单抽点亮）
+ * 1. 目标侧提升 1 级后必须 >= 1（取消道损后未点亮侧恒为虚空 0，单抽必能点亮；此判定只防非法盘面）
  * 2. 自动吸纳 (AUTO)：天干五行与极性与未点亮侧完全相同
  * 3. 调息 (CONVERT)：天干五行与未点亮侧相同但极性相反，且天干所在极性侧处于中位态 (>= 1)
  * 4. 化气 (TRANS)：天干为阴天干 (polarity === YIN)，且相生目标五行等于未点亮侧五行 (GENERATION_CYCLE[stemElement] === targetElement)：
@@ -141,7 +144,7 @@ export function canTianGanLightUnlightedSide(board: BoardState, tianGan: TianGan
   const { element: targetElement, polarity: targetPolarity } = unlighted;
   const targetCurrentLevel = board[targetElement][targetPolarity];
 
-  // 若当前等级提升 1 级后依然 < 1（例如道损 -1 提升至 0），单抽天干无法点亮
+  // 未点亮侧恒为虚空 0，提升 1 级必然点亮；这里只防非法盘面（负等级）。
   if (targetCurrentLevel + 1 < 1) {
     return false;
   }
@@ -179,11 +182,11 @@ export function canTianGanLightUnlightedSide(board: BoardState, tianGan: TianGan
 }
 
 /**
- * 调整节点一侧等级，严格限制在 [-1, 2] 范围内
- * -1: 道损, 0: 虚空, 1: 点亮, 2: 加持
+ * 调整节点一侧等级，严格限制在 [0, 2] 范围内（最低为虚空，没有道损档）
+ * 0: 虚空, 1: 点亮, 2: 加持
  */
 export function clampNodeLevel(level: number): NodeLevel {
-  if (level <= -1) return -1;
+  if (level <= 0) return 0;
   if (level >= 2) return 2;
   return level as NodeLevel;
 }
@@ -201,7 +204,7 @@ export interface BoardDiff {
 /**
  * 度量两张盘面之间的等级变化量。
  * 关键口径：压制必须按“等级下降量”统计，而非“未点亮侧数”。
- * 因此 加持 2 -> 点亮 1 记为 1 次削弱（而非 0），1 -> 0 与 0 -> -1 各记 1 次。
+ * 因此 加持 2 -> 点亮 1 记为 1 次削弱（而非 0），1 -> 0 也记 1 次；已到虚空 0 的侧不再下降。
  * 传入对手盘面即可得到施加于对手的压制度量。
  */
 export function measureBoardDiff(prevBoard: BoardState, nextBoard: BoardState): BoardDiff {
@@ -224,14 +227,18 @@ export function measureBoardDiff(prevBoard: BoardState, nextBoard: BoardState): 
   return { constructionLevels, suppressionLevels };
 }
 
-/** 计算盘面的残留道损总数 (阴阳两侧为 -1 的数量之和) */
-export function countBoardDamage(board: BoardState): number {
-  let count = 0;
-  for (const element of Object.values(WuXing)) {
-    if (board[element].yin === -1) count++;
-    if (board[element].yang === -1) count++;
-  }
-  return count;
+/**
+ * 兜底结算（第 `ROUND_LIMIT` 个大回合闭合仍未分出胜负时）：
+ * 依次比较 剩余血量 → 未点亮侧数（少者胜）→ 仍相同判平。
+ */
+export function settleByRoundLimit(state: GameState): PlayerId | 'DRAW' {
+  const hp1 = state.players.P1.hp;
+  const hp2 = state.players.P2.hp;
+  if (hp1 !== hp2) return hp1 > hp2 ? 'P1' : 'P2';
+  const unlighted1 = countUnlightedSides(state.players.P1.board);
+  const unlighted2 = countUnlightedSides(state.players.P2.board);
+  if (unlighted1 !== unlighted2) return unlighted1 < unlighted2 ? 'P1' : 'P2';
+  return 'DRAW';
 }
 
 /** 计算盘面上已达成归一的节点数量 */

@@ -3,7 +3,13 @@
  * 脱离任何 UI 引擎，纯在 Node.js 中执行批量对弈与平衡性/性能验证
  */
 
-import { ActionType, GameState, PlayerId, TianGanInfo } from '@guiyuan/game/core/types/domain.js';
+import {
+  ActionType,
+  GameState,
+  PlayerId,
+  ROUND_LIMIT,
+  TianGanInfo,
+} from '@guiyuan/game/core/types/domain.js';
 import { GameRecord, ActionRecord } from '@guiyuan/game/core/types/record.js';
 import {
   createInitialGameState,
@@ -11,7 +17,6 @@ import {
   getUnlightedSide,
   clampNodeLevel,
   measureBoardDiff,
-  countBoardDamage,
   countBoardGuiYi,
   countUnlightedSides,
 } from '@guiyuan/game/core/logic/State.js';
@@ -49,10 +54,10 @@ export function resolveStrategy(
 }
 
 /**
- * board-only 终局结算：回合上限时按**盘面进度**判定胜负，不读取任何计分。
+ * board-only 终局结算：回合上限时按**盘面进度**判定胜负，不读取血量。
  *
  * 依次比较（ticket 07 的盘面口径，不引入新指标）：
- *   1. `actionsToGuiYuan`（未点亮侧数 + 道损数）少者胜；
+ *   1. `actionsToGuiYuan`（未点亮侧数）少者胜；
  *   2. 若相同，`guiYiNodes`（阴阳均 >= 1 的节点数）多者胜；
  *   3. 若仍相同，盘面无法区分，判 `DRAW`。
  *
@@ -63,8 +68,7 @@ export function resolveStrategy(
  * 默认路径不触发，生产规则不变。
  */
 function settleMaxRoundsByBoard(state: GameState): PlayerId | 'DRAW' {
-  const progress = (id: PlayerId): number =>
-    countUnlightedSides(state.players[id].board) + countBoardDamage(state.players[id].board);
+  const progress = (id: PlayerId): number => countUnlightedSides(state.players[id].board);
   const p1 = progress('P1');
   const p2 = progress('P2');
   if (p1 !== p2) {
@@ -102,7 +106,7 @@ export interface MatchOptions {
   readonly scoreConfig?: PointsConfig;
   /** 单局级规则开关覆盖；只到达（权重模板策略的）AI 估值器，候选生成不读 rules */
   readonly rules?: RuleSwitches;
-  /** 是否累计单局聚合统计（建设/压制/残留道损）。默认关闭以保持默认路径逐字节不变 */
+  /** 是否累计单局聚合统计（建设/压制）。默认关闭以保持默认路径逐字节不变 */
   readonly shouldCollectStats?: boolean;
   /**
    * board-only 终局结算：回合上限时按盘面进度判定胜负，不读取计分。
@@ -116,7 +120,8 @@ export type ClosureType =
   | 'SUDDEN_DEATH'
   | 'CATCHUP_FAIL'
   | 'P2_DIRECT_GUIYUAN'
-  | 'MAX_ROUNDS';
+  | 'HP_ZERO'
+  | 'ROUND_LIMIT';
 
 /** 单个玩家在对局中的聚合统计 */
 export interface PlayerMatchStats {
@@ -130,19 +135,18 @@ export interface PlayerMatchStats {
 export interface MatchStats {
   readonly P1: PlayerMatchStats;
   readonly P2: PlayerMatchStats;
-  /** 终局时各玩家己方盘面的残留道损 */
-  readonly residualDamage: Readonly<Record<PlayerId, number>>;
 }
 
 export interface MatchResult {
   readonly winner: PlayerId | 'DRAW' | null;
-  readonly endReason: 'GUI_YUAN' | 'MAX_ROUNDS' | null;
+  readonly endReason: GameState['endReason'];
   readonly closureType?: ClosureType;
   readonly showdownOccurred?: boolean;
   readonly showdownSuccess?: boolean;
   readonly roundsPlayed: number;
-  readonly finalP1Score: number;
-  readonly finalP2Score: number;
+  /** 终局双方剩余血量 */
+  readonly finalP1Hp: number;
+  readonly finalP2Hp: number;
   readonly finalState: GameState;
   readonly record: GameRecord;
   /** 可选聚合统计；默认关闭时为 undefined，不影响既有调用方 */
@@ -208,14 +212,14 @@ export class HeadlessMatch {
   run(
     strategyP1: StrategySpec = defaultBaselineStrategy,
     strategyP2: StrategySpec = defaultBaselineStrategy,
-    optionsOrMaxRounds: number | MatchOptions = 30,
+    optionsOrMaxRounds: number | MatchOptions = {},
   ): MatchResult {
     const options: MatchOptions =
       typeof optionsOrMaxRounds === 'number'
         ? { maxRounds: optionsOrMaxRounds }
         : optionsOrMaxRounds;
 
-    const maxRounds = options.maxRounds ?? 30;
+    const maxRounds = options.maxRounds ?? ROUND_LIMIT;
     const seed = options.seed ?? 123456789;
     const shouldCollectStats = options.shouldCollectStats ?? false;
     const isBoardSettlement = options.isBoardSettlement ?? false;
@@ -358,12 +362,12 @@ export class HeadlessMatch {
     }
 
     let closureType: ClosureType | undefined;
-    if (isBoardSettlement && state.endReason === 'MAX_ROUNDS') {
-      // board-only 实验模式：终局胜负只按盘面进度判定，不读取计分
+    if (state.endReason === 'ROUND_LIMIT' && isBoardSettlement) {
+      // board-only 实验模式：兜底回合的胜负只按盘面进度判定，不读取血量
       state = { ...state, winner: settleMaxRoundsByBoard(state) };
     }
-    if (state.endReason === 'MAX_ROUNDS') {
-      closureType = 'MAX_ROUNDS';
+    if (state.endReason === 'ROUND_LIMIT') {
+      closureType = 'ROUND_LIMIT';
     } else if (state.endReason === 'GUI_YUAN') {
       const p1Gui = state.lockedGuiYuan?.P1 ?? false;
       const p2Gui = state.lockedGuiYuan?.P2 ?? false;
@@ -374,6 +378,8 @@ export class HeadlessMatch {
       } else if (p1Gui && !p2Gui) {
         closureType = isShowdown ? 'CATCHUP_FAIL' : 'SUDDEN_DEATH';
       }
+    } else if (state.endReason === 'HP_ZERO') {
+      closureType = 'HP_ZERO';
     }
 
     const record: GameRecord = {
@@ -393,10 +399,6 @@ export class HeadlessMatch {
           constructionLevels: statsAcc.players.P2.constructionLevels,
           suppressionLevels: statsAcc.players.P2.suppressionLevels,
         },
-        residualDamage: {
-          P1: countBoardDamage(state.players.P1.board),
-          P2: countBoardDamage(state.players.P2.board),
-        },
       };
     }
 
@@ -407,8 +409,8 @@ export class HeadlessMatch {
       showdownOccurred: isShowdown,
       showdownSuccess: isShowdown ? showdownSuccess : undefined,
       roundsPlayed: state.round,
-      finalP1Score: state.players.P1.score,
-      finalP2Score: state.players.P2.score,
+      finalP1Hp: state.players.P1.hp,
+      finalP2Hp: state.players.P2.hp,
       finalState: state,
       record,
       ...(stats ? { stats } : {}),

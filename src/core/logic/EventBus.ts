@@ -26,11 +26,13 @@ export interface GameEvents {
     player: PlayerId;
     actionType: ActionType;
     scoreDelta: number;
+    /** 本次动作实际打掉对手的血量（被挡下 / 落空为 0）。 */
+    damageDealt: number;
     extraTurn: boolean;
   };
   'game:over': {
     winner: PlayerId | 'DRAW' | null;
-    endReason: 'GUI_YUAN' | 'MAX_ROUNDS' | null;
+    endReason: GameState['endReason'];
   };
   'turn:start': {
     round: number;

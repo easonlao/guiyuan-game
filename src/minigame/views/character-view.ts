@@ -1,9 +1,9 @@
 /**
- * 双方对战角色视图（Layer 3）：顶部简洁回合/天干状态/双方得分信息栏，以及直接立于
+ * 双方对战角色视图（Layer 3）：顶部简洁回合/天干状态/双方血条与归元进度信息栏，以及直接立于
  * 左下角（P1）与右上角（P2）五行阵中心的放大 5×6 高清动态立绘。
  *
  * 数据流是单向的（`docs/LLD.md` §4）：`update(state, options)` 只读 `GameState` 快照投影
- * 回合 / 比分 / 当前行动方，本视图不缓存也不改写任何核心状态。
+ * 回合 / 血量 / 归元进度 / 当前行动方，本视图不缓存也不改写任何核心状态。
  * 表情、受击白闪与气泡是纯表现态，由调用方（`GameScene`）触发，靠 `updateTimers(dt)` 自行衰减。
  */
 
@@ -11,6 +11,7 @@ import {
   ActionType,
   BoardState,
   GameState,
+  INITIAL_HP,
   NodeLevel,
   PlayerId,
   Polarity,
@@ -77,7 +78,11 @@ export interface WuxingSlotHighlight {
 
 /** 顶部轻量悬浮 HUD 尺寸与边距。 */
 const SIDE_MARGIN = 10;
-const HUD_PILL_HEIGHT = 40;
+/** 顶部胶囊高度：两行信息（名字/归元进度 + 血条）。 */
+const HUD_PILL_HEIGHT = 50;
+/** 血条距胶囊内边距与高度。 */
+const HP_BAR_PADDING = 12;
+const HP_BAR_HEIGHT = 7;
 const HURT_FLASH_DURATION = 0.24;
 
 /* 配色（仅本视图使用）。 */
@@ -113,10 +118,11 @@ export class CharacterView extends Container {
   private readonly _placeholderWarned = new Set<PlayerId>();
 
   private _round = 0;
-  private _maxRounds = 0;
   private _currentPlayer: PlayerId | null = null;
   private _isExtraTurn = false;
-  private _scores: Record<PlayerId, number> = { P1: 0, P2: 0 };
+  /** 双方当前血量与血量上限（先手 6、后手 7），用于绘制顶部血条。 */
+  private _hp: Record<PlayerId, number> = { P1: 0, P2: 0 };
+  private _maxHp: Record<PlayerId, number> = { P1: 0, P2: 0 };
   private _guiYiCounts: Record<PlayerId, number> = { P1: 0, P2: 0 };
   private _boards: Record<PlayerId, BoardState | null> = { P1: null, P2: null };
   private _wuxingPreviews: readonly WuxingSlotHighlight[] = [];
@@ -331,11 +337,6 @@ export class CharacterView extends Container {
     return this._round;
   }
 
-  /** 回合上限（未投影时为 0）。 */
-  public get maxRounds(): number {
-    return this._maxRounds;
-  }
-
   /** 当前行动方（未投影时为 null）。 */
   public get currentPlayer(): PlayerId | null {
     return this._currentPlayer;
@@ -346,9 +347,14 @@ export class CharacterView extends Container {
     return this._isExtraTurn;
   }
 
-  /** 指定玩家的比分。 */
-  public scoreOf(player: PlayerId): number {
-    return this._scores[player];
+  /** 指定玩家的当前血量（未投影时为 0）。 */
+  public hpOf(player: PlayerId): number {
+    return this._hp[player];
+  }
+
+  /** 指定玩家的血量上限（未投影时为 0）。 */
+  public maxHpOf(player: PlayerId): number {
+    return this._maxHp[player];
   }
 
   /** 指定玩家的归元节点数（0..5）。 */
@@ -366,13 +372,13 @@ export class CharacterView extends Container {
     return this._bannerSubText;
   }
 
-  /** 按只读快照投影回合、比分、归元进度与当前行动方。 */
+  /** 按只读快照投影回合、血量、归元进度与当前行动方。 */
   public update(state: GameState, options: CharacterProjectionOptions = {}): void {
     this._round = state.round;
-    this._maxRounds = state.maxRounds;
     this._currentPlayer = options.actingPlayer ?? state.currentPlayer;
     this._isExtraTurn = options.isExtraTurn ?? false;
-    this._scores = { P1: state.players.P1.score, P2: state.players.P2.score };
+    this._hp = { P1: state.players.P1.hp, P2: state.players.P2.hp };
+    this._maxHp = { P1: INITIAL_HP.P1, P2: INITIAL_HP.P2 };
     this._boards = { P1: state.players.P1.board, P2: state.players.P2.board };
     this._guiYiCounts = {
       P1: Object.values(state.players.P1.board).filter((node) => isNodeGuiYi(node)).length,
@@ -590,6 +596,56 @@ export class CharacterView extends Container {
     ctx.stroke();
   }
 
+  /**
+   * 绘制一条血条：底槽 + 按剩余血量比例填充。
+   * 每一点血之间画一道细分隔，让玩家能直接数出「还剩几血」（先手 6、后手 7）。
+   */
+  private drawHpBar(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    width: number,
+    hp: number,
+    maxHp: number,
+  ): void {
+    const height = HP_BAR_HEIGHT;
+    const radius = height / 2;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, width, height, radius);
+    } else {
+      ctx.rect(x, y, width, height);
+    }
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.fill();
+
+    const safeMax = Math.max(1, maxHp);
+    const ratio = Math.max(0, Math.min(1, hp / safeMax));
+    if (ratio <= 0) {
+      return;
+    }
+    const fillWidth = width * ratio;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, fillWidth, height, radius);
+    } else {
+      ctx.rect(x, y, fillWidth, height);
+    }
+    ctx.fillStyle = THEME.damage;
+    ctx.fill();
+
+    // 每一点血之间的分隔线：只画在已填充的范围内
+    ctx.fillStyle = 'rgba(8, 27, 34, 0.55)';
+    const segment = width / safeMax;
+    for (let i = 1; i < safeMax; i++) {
+      const dividerX = x + segment * i;
+      if (dividerX >= x + fillWidth) {
+        break;
+      }
+      ctx.fillRect(dividerX - 0.5, y + 1, 1, height - 2);
+    }
+  }
+
   private drawTopFloatingHud(ctx: CanvasRenderingContext2D): void {
     const topY = this._safeTop + 6;
     const pillWidth = Math.min(112, Math.max(84, Math.round(this._width * 0.275)));
@@ -612,10 +668,19 @@ export class CharacterView extends Container {
     ctx.textAlign = 'left';
     ctx.font = `bold 12px ${THEME.font}`;
     ctx.fillStyle = THEME.gold;
-    ctx.fillText(`你 · ${this._scores.P1}分`, p1X + 12, topY + 13);
+    ctx.fillText(`你 ${this._hp.P1}/${this._maxHp.P1}`, p1X + HP_BAR_PADDING, topY + 13);
     ctx.font = `11px ${THEME.font}`;
+    ctx.textAlign = 'right';
     ctx.fillStyle = P1_COLOR;
-    ctx.fillText(`归元 ${this._guiYiCounts.P1}/5`, p1X + 12, topY + 28);
+    ctx.fillText(`归元 ${this._guiYiCounts.P1}/5`, p1X + pillWidth - HP_BAR_PADDING, topY + 13);
+    this.drawHpBar(
+      ctx,
+      p1X + HP_BAR_PADDING,
+      topY + 26,
+      pillWidth - HP_BAR_PADDING * 2,
+      this._hp.P1,
+      this._maxHp.P1,
+    );
 
     // 右侧：P2 紧凑暗青微光胶囊
     const p2X = this._width - SIDE_MARGIN - pillWidth;
@@ -628,13 +693,22 @@ export class CharacterView extends Container {
       'rgba(12, 30, 38, 0.52)',
       p2Active ? 'rgba(134, 184, 203, 0.78)' : 'rgba(134, 184, 203, 0.34)',
     );
-    ctx.textAlign = 'right';
+    ctx.textAlign = 'left';
     ctx.font = `bold 12px ${THEME.font}`;
     ctx.fillStyle = P2_COLOR;
-    ctx.fillText(`天道 · ${this._scores.P2}分`, p2X + pillWidth - 12, topY + 13);
+    ctx.fillText(`天道 ${this._hp.P2}/${this._maxHp.P2}`, p2X + HP_BAR_PADDING, topY + 13);
     ctx.font = `11px ${THEME.font}`;
+    ctx.textAlign = 'right';
     ctx.fillStyle = MUTED_COLOR;
-    ctx.fillText(`归元 ${this._guiYiCounts.P2}/5`, p2X + pillWidth - 12, topY + 28);
+    ctx.fillText(`归元 ${this._guiYiCounts.P2}/5`, p2X + pillWidth - HP_BAR_PADDING, topY + 13);
+    this.drawHpBar(
+      ctx,
+      p2X + HP_BAR_PADDING,
+      topY + 26,
+      pillWidth - HP_BAR_PADDING * 2,
+      this._hp.P2,
+      this._maxHp.P2,
+    );
 
     // 顶部左右双侧「五行状态栏」（固定顺序：木 火 土 金 水，每格 22~26px 宽、留足间距）
     const statusBarY = topY + HUD_PILL_HEIGHT + 8;
@@ -659,7 +733,8 @@ export class CharacterView extends Container {
       );
     }
 
-    // 中间：仅保留清晰易读的「回合 x/30」与当前行动方提示（「你的回合」/「天道回合」），适当放大字号与行距
+    // 中间：仅保留清晰易读的「回合 x」与当前行动方提示（「你的回合」/「天道回合」），适当放大字号与行距。
+    // 血量版没有回合上限（只在兜底回合才结算），所以不再显示「x/上限」。
     const centerX = this._width / 2;
     const centerGap = Math.max(40, this._width - (SIDE_MARGIN + pillWidth) * 2 - 10);
     const fullTextWidth = Math.max(80, this._width - SIDE_MARGIN * 2 - 16);
@@ -669,11 +744,7 @@ export class CharacterView extends Container {
     ctx.textAlign = 'center';
     ctx.font = `bold ${roundFontSize}px ${THEME.font}`;
     ctx.fillStyle = this._isExtraTurn ? EXTRA_TURN_COLOR : MUTED_COLOR;
-    ctx.fillText(
-      `回合 ${this._round}/${this._maxRounds}${this._isExtraTurn ? ' · 连动' : ''}`,
-      centerX,
-      topY + 11,
-    );
+    ctx.fillText(`回合 ${this._round}${this._isExtraTurn ? ' · 连动' : ''}`, centerX, topY + 11);
 
     const hasBanner = this._bannerText !== '' || this._bannerSubText !== '';
     const turnLabel =
@@ -740,7 +811,7 @@ export class CharacterView extends Container {
 
   /**
    * 顶部「五行状态栏」：按 木 火 土 金 水 固定顺序横向排列 5 格，
-   * 每格顶部标元素单字、底部左右分瓣清晰显示 阴/阳 4 档状态（0 空心 / 1 半亮 / 2 满亮高光 / -1 暗灰×号，2+2 亢极带赤橙外框），
+   * 每格顶部标元素单字、底部左右分瓣清晰显示 阴/阳 3 档状态（0 空心 / 1 半亮 / 2 满亮高光，2+2 亢极带赤橙外框），
    * 并支持按钮预览高亮呼吸与结算瞬间脉冲闪烁。
    */
   private drawWuxingStatusBar(
@@ -1006,22 +1077,7 @@ export class CharacterView extends Container {
         : 0;
     const sx = x + jitterX;
 
-    if (level === -1) {
-      // 道损 (-1)：去饱和暗灰底 + 清晰 × 标记
-      ctx.fillStyle = 'rgba(44, 48, 56, 0.88)';
-      ctx.fillRect(sx, y, w, h);
-      ctx.strokeStyle = 'rgba(130, 140, 154, 0.55)';
-      ctx.lineWidth = 0.85;
-      ctx.strokeRect(sx, y, w, h);
-      ctx.strokeStyle = '#9aa4b4';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(sx + 1.6, y + 2);
-      ctx.lineTo(sx + w - 1.6, y + h - 2);
-      ctx.moveTo(sx + w - 1.6, y + 2);
-      ctx.lineTo(sx + 1.6, y + h - 2);
-      ctx.stroke();
-    } else if (level === 0) {
+    if (level === 0) {
       // 虚空 (0)：空心暗框
       ctx.fillStyle = 'rgba(12, 18, 32, 0.65)';
       ctx.fillRect(sx, y, w, h);

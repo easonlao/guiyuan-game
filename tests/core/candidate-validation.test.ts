@@ -1,10 +1,16 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { ActionType } from '../../src/core/types/domain.js';
-import { POINTS_CONFIG, type PointsConfig } from '../../src/core/logic/ScoreCalculator.js';
+import { POINTS_CONFIG } from '../../src/core/logic/ScoreCalculator.js';
 import {
   ATTACK_ZERO_POINTS_CONFIG,
   DEFAULT_STRATEGY_VARIANTS,
+  type StrategyVariant,
 } from '../../tools/ExperimentRunner.js';
+import {
+  BALANCED_WEIGHTS,
+  PURE_RUSH_WEIGHTS,
+  PURE_SUPPRESS_WEIGHTS,
+} from '../../src/core/ai/Strategy.js';
 import {
   DEFAULT_VALIDATION_MATCHES_PER_SEAT,
   PRODUCTION_CANDIDATE,
@@ -13,7 +19,7 @@ import {
   type CandidateSpec,
   type CandidateValidationReport,
 } from '../../tools/CandidateValidation.js';
-import { GUARDRAIL_GUIYUAN_MAX, GUARDRAIL_P1_WIN_MAX } from '../../tools/GuardrailBand.js';
+import { GUARDRAIL_GUIYUAN_MAX } from '../../tools/GuardrailBand.js';
 import { parseCandidateArgs } from '../../tools/CandidateValidationCli.js';
 import { runActionValueCensus } from '../../tools/ActionValueCensus.js';
 import {
@@ -63,24 +69,29 @@ const ATTACK_ZERO_CANDIDATE: CandidateSpec = {
 };
 
 /**
- * 回退【化】行为分到极低（工单 05 的平衡重调把生产值从 30 抬到 160）：重新造出
- * 「激进压制」对全部对手严格占优。
- *
- * 为什么不用「关闭进度定价」：工单 05 重调前它确实能重新造出占优，但重调后不再能
- * （实测 `strictDominators` 为空），因此不能再用它当「标准 1 可独立失败」的样本。
- * 把【化】压到 0（远低于生产值 160）是本票改动的反向样本，在 50 局/座次的快样本下
- * 仍能解析出严格占优。
+ * 血量版的标准 1 负例：让「纯血量压制」只选攻击，构造极端策略族。
+ * 固定样本下「平衡」对其余两者均显著占优，因此标准 1 的 verdict 必须是 fail；
+ * 生产点数配置与平衡自对弈护栏不变，避免把这个负例误做成标准 3 的失败样本。
  */
-const TRANS_ZERO_CONFIG: PointsConfig = {
-  ...POINTS_CONFIG,
-  ACTION: { ...POINTS_CONFIG.ACTION, TRANS: 0 },
-};
-
-const DOMINANCE_CANDIDATE: CandidateSpec = {
-  name: 'trans-zero',
-  description: '回退【化】行为分到 0（工单 05 重调的反向样本），重新造出激进压制严格占优',
-  pointsConfig: TRANS_ZERO_CONFIG,
-};
+const DOMINANCE_STRATEGIES: readonly StrategyVariant[] = [
+  { name: '平衡', weights: BALANCED_WEIGHTS },
+  {
+    name: '纯血量压制',
+    weights: {
+      ...PURE_SUPPRESS_WEIGHTS,
+      baseActionBias: {
+        AUTO: 0,
+        CONVERT: 0,
+        TRANS: 0,
+        BURST: 0,
+        PASS: 0,
+        ATK: 100000,
+        BURST_ATK: 100000,
+      },
+    },
+  },
+  { name: '纯推进', weights: PURE_RUSH_WEIGHTS },
+];
 
 /**
  * 只给下面那个确定性用例的超时，不抬全局。
@@ -106,7 +117,10 @@ describe('Ticket 05 - 候选验证命令：四条标准一次跑完', () => {
     production = validateCandidate(PRODUCTION_CANDIDATE, FAST);
     const baselineHeadToHead = production.noStrictDominance.headToHead;
     dominated = validateCandidate(DOMINATED_CANDIDATE, { ...FAST, baselineHeadToHead });
-    dominance = validateCandidate(DOMINANCE_CANDIDATE, { ...FAST, baselineHeadToHead });
+    dominance = validateCandidate(PRODUCTION_CANDIDATE, {
+      ...FAST,
+      strategies: DOMINANCE_STRATEGIES,
+    });
     attackZero = validateCandidate(ATTACK_ZERO_CANDIDATE, { ...FAST, baselineHeadToHead });
   });
 
@@ -164,17 +178,13 @@ describe('Ticket 05 - 候选验证命令：四条标准一次跑完', () => {
     expect(markdown).toContain('insufficient');
   });
 
-  it('标准 1 独立失败（回退【化】行为分重新造出占优），不影响标准 2/3/4 的输出', () => {
+  it('标准 1 独立失败（极端策略族重新造出占优），不影响标准 2/3/4 的输出', () => {
     expect(dominance.noStrictDominance.passed).toBe(false);
     expect(dominance.noStrictDominance.verdict).toBe('fail');
-    expect(dominance.noStrictDominance.strictDominators).toContain('激进压制');
+    expect(dominance.noStrictDominance.strictDominators).toContain('平衡');
     expect(dominance.everyActionHasValue.passed).toBe(true);
-    // 该候选（【化】= 0，比生产值 160 低很多）同时把先手胜率推出上界（实测 0.540），
-    // 因此标准 3 也随之独立失败（这正是带的用意，不是回归）。
-    expect(dominance.guardrails.passed).toBe(false);
-    const dominanceP1 = dominance.guardrails.checks.find((check) => check.key === 'p1WinRate');
-    expect(dominanceP1?.passed).toBe(false);
-    expect(dominance.guardrails.p1WinRate).toBeGreaterThan(GUARDRAIL_P1_WIN_MAX);
+    // 标准 1 使用极端策略族；标准 3 仍按生产配置的平衡自对弈，必须独立通过。
+    expect(dominance.guardrails.passed).toBe(true);
     expect(dominance.dynamicBeatsStatics.evidence.length).toBe(DEFAULT_STRATEGY_VARIANTS.length);
   });
 
@@ -185,7 +195,7 @@ describe('Ticket 05 - 候选验证命令：四条标准一次跑完', () => {
     expect(dominated.noStrictDominance.matrix.cells.length).toBe(
       DEFAULT_STRATEGY_VARIANTS.length * (DEFAULT_STRATEGY_VARIANTS.length - 1),
     );
-    expect(dominated.guardrails.checks.length).toBe(3);
+    expect(dominated.guardrails.checks.length).toBe(4);
     expect(dominated.dynamicBeatsStatics.evidence.length).toBe(DEFAULT_STRATEGY_VARIANTS.length);
   });
 

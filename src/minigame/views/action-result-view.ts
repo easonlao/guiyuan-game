@@ -25,11 +25,19 @@ export interface NodeChange {
   readonly after: NodeLevel;
 }
 export const LEVEL_LABEL: Record<NodeLevel, string> = {
-  [-1]: '道损',
   0: '虚空',
   1: '点亮',
   2: '加持',
 };
+
+/**
+ * 一次动作打掉对手的血量：由前后状态里对手血量之差得出。
+ * 血量版下攻击打中时盘面不变、只掉血，所以战报不能只看节点变化。
+ */
+export function damageDealtBetween(before: GameState, after: GameState): number {
+  const opponent: PlayerId = before.currentPlayer === 'P1' ? 'P2' : 'P1';
+  return Math.max(0, before.players[opponent].hp - after.players[opponent].hp);
+}
 export const ACTION_LABEL: Record<ActionType, string> = {
   [ActionType.AUTO]: '吸纳',
   [ActionType.CONVERT]: '调息',
@@ -109,12 +117,14 @@ export function describeActionPreview(
       return `${label}：己方${WUXING_PALETTE[c.element].name}${side} ${deltaStr}`;
     }
     case ActionType.ATK: {
+      const damage = damageDealtBetween(before, after);
+      if (damage > 0) return `${label}：击中敌方，掉 ${damage} 血`;
       const c = changes[0];
-      if (c === undefined) return `${label}：敌方已双损无变化`;
+      if (c === undefined) return `${label}：敌方无护体可破，未造成变化`;
       const delta = c.after - c.before;
       const deltaStr = delta >= 0 ? `+${delta}` : String(delta);
       const side = c.polarity === Polarity.YIN ? '阴' : '阳';
-      return `${label}：攻敌${WUXING_PALETTE[c.element].name}${side} ${deltaStr}`;
+      return `${label}：破敌${WUXING_PALETTE[c.element].name}${side} ${deltaStr}（被挡下）`;
     }
     case ActionType.BURST: {
       const srcElem = action.sourceElement ?? tianGan?.element ?? WuXing.WOOD;
@@ -138,8 +148,13 @@ export function describeActionPreview(
       const opp: PlayerId = action.player === 'P1' ? 'P2' : 'P1';
       const targetChanges = changes.filter((c) => c.player === opp && c.element === targetElem);
       const consumeText = `先耗${WUXING_PALETTE[srcElem].name}${srcSide}-1`;
-      if (targetChanges.length === 0) return `${label}：${consumeText}，敌方已双损无变化`;
-      return `${label}：${consumeText}，再攻敌${formatPolarityDeltaList(targetChanges)}`;
+      const damage = damageDealtBetween(before, after);
+      const damageText = damage > 0 ? `掉 ${damage} 血` : '';
+      const blockText =
+        targetChanges.length > 0 ? `破敌${formatPolarityDeltaList(targetChanges)}` : '';
+      const parts = [blockText, damageText].filter((part) => part !== '');
+      if (parts.length === 0) return `${label}：${consumeText}，敌方无护体可破，未造成变化`;
+      return `${label}：${consumeText}，${parts.join('，')}`;
     }
   }
 }

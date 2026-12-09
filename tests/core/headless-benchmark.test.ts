@@ -21,10 +21,18 @@ describe('HeadlessBenchmark (Batch Headless Simulation & Diagnostic)', () => {
     expect(metrics.p1WinRate).toBeCloseTo(metrics.p1Wins / 100, 5);
     expect(metrics.p2WinRate).toBeCloseTo(metrics.p2Wins / 100, 5);
 
-    // 终局形态守恒
-    expect(metrics.guiYuanCount + metrics.maxRoundsCount).toBe(100);
+    // 终局形态守恒：归元 / 血量归零 / 兜底回合 三类互斥且完备
+    expect(metrics.guiYuanCount + metrics.hpZeroCount + metrics.maxRoundsCount).toBe(100);
     expect(metrics.guiYuanRate).toBeCloseTo(metrics.guiYuanCount / 100, 5);
+    expect(metrics.hpZeroRate).toBeCloseTo(metrics.hpZeroCount / 100, 5);
     expect(metrics.maxRoundsRate).toBeCloseTo(metrics.maxRoundsCount / 100, 5);
+
+    // 血量度量：终局剩余血量落在 [0, 初始血量] 内（先手 6、后手 7）；先手血量不低于 0
+    expect(metrics.avgP1Hp).toBeGreaterThanOrEqual(0);
+    expect(metrics.avgP1Hp).toBeLessThanOrEqual(6);
+    expect(metrics.avgP2Hp).toBeGreaterThanOrEqual(0);
+    expect(metrics.avgP2Hp).toBeLessThanOrEqual(7);
+    expect(metrics.avgDamageDealt).toBeGreaterThanOrEqual(0);
 
     // 智能快刀细分终局度量守恒
     expect(
@@ -39,6 +47,7 @@ describe('HeadlessBenchmark (Batch Headless Simulation & Diagnostic)', () => {
         metrics.suddenDeathCount +
         metrics.catchupFailCount +
         metrics.p2DirectCount +
+        metrics.hpZeroCount +
         metrics.maxRoundsCount,
     ).toBe(100);
 
@@ -84,7 +93,12 @@ describe('HeadlessBenchmark (Batch Headless Simulation & Diagnostic)', () => {
     expect(report).toContain('追平失败');
     expect(report).toContain('后手直接');
     expect(report).toContain('天命揭牌');
-    expect(report).toContain('达到上限');
+    // 血量版：报告给出血量归零、平均剩余血量、场均失血与兜底结算，不再有分数与「达到上限」。
+    expect(report).toContain('血量归零');
+    expect(report).toContain('平均剩余血量');
+    expect(report).toContain('场均失血');
+    expect(report).toContain('兜底结算');
+    expect(report).not.toContain('得分');
     expect(report).toContain('【内存与 GC 指标】');
     expect(report).toContain('堆内存增量');
   });

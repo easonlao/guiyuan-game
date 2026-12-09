@@ -442,7 +442,7 @@ describe('Ticket 01: 智能快刀终局裁决与终轮天命揭牌决胜全链�
       });
     });
 
-    it('道损未点亮侧无法单抽点亮：P2 最后一侧为水阳 -1 (道损)，即使抽中壬水亦无法当场点亮，判定 P1 获胜', () => {
+    it('道损档已取消：最后一侧为虚空 0，抽中对应天干即可当场点亮，判定 P2 获胜', () => {
       const bus = new EventBus();
       let showdownEvent: any = null;
       bus.on('showdown:draw', (data) => {
@@ -451,7 +451,7 @@ describe('Ticket 01: 智能快刀终局裁决与终轮天命揭牌决胜全链�
 
       const boardWithDamage = boardWith({
         ...tingPaiBoard9SidesWaterYang,
-        [WuXing.WATER]: { yin: 1, yang: -1 }, // 水阳为道损 -1
+        [WuXing.WATER]: { yin: 1, yang: 0 }, // 道损档已取消，最低为虚空 0
       });
 
       const state = gameStateWith({
@@ -472,10 +472,10 @@ describe('Ticket 01: 智能快刀终局裁决与终轮天命揭牌决胜全链�
 
       manager.startTurn();
 
-      // 道损 -1 提升 1 级为 0，依然未点亮，无法达成归元
+      // 虚空 0 提升 1 级为 1，天命揭牌命中后达成归元。
       expect(manager.getState().isGameOver).toBe(true);
-      expect(manager.getState().winner).toBe('P1');
-      expect(showdownEvent.success).toBe(false);
+      expect(manager.getState().winner).toBe('P2');
+      expect(showdownEvent.success).toBe(true);
     });
   });
 
@@ -546,7 +546,11 @@ describe('Ticket 01: 智能快刀终局裁决与终轮天命揭牌决胜全链�
       });
 
       expect(atkResult.success).toBe(true);
-      expect(atkResult.nextState.players.P1.board[WuXing.EARTH].yang).toBe(0);
+      // 阴侧护体挡刀：EARTH 阴侧 1 -> 0，阳侧不变，掉血为 0。
+      expect(atkResult.nextState.players.P1.board[WuXing.EARTH].yin).toBe(0);
+      expect(atkResult.nextState.players.P1.board[WuXing.EARTH].yang).toBe(1);
+      expect(atkResult.nextState.players.P1.hp).toBe(6);
+      expect(atkResult.damageDealt).toBe(0);
       expect(isBoardGuiYuan(atkResult.nextState.players.P1.board)).toBe(false);
       // P1 锁定的归元成就记录不可逆撤销！
       expect(atkResult.nextState.lockedGuiYuan?.P1).toBe(true);

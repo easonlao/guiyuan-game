@@ -13,7 +13,6 @@ import {
   balancedStrategy,
   rushGuiyuanStrategy,
   aggressiveStrategy,
-  defensiveStrategy,
 } from '../../src/core/ai/Strategy.js';
 import { HeadlessMatch } from '../../tools/HeadlessMatch.js';
 import { TurnManager } from '../../src/core/logic/TurnManager.js';
@@ -24,35 +23,6 @@ describe('AI Strategy Engine (src/core/ai)', () => {
   const yiWoodYin = TIAN_GAN_LIST[1]; // 乙木 (阴)
 
   describe('1. ActionEvaluator Heuristic Scoring', () => {
-    it('rewards repairing player damage (-1 -> 0/1)', () => {
-      const baseState = createInitialGameState();
-      // P1 木阴为道损 (-1)
-      const damagedState: GameState = {
-        ...baseState,
-        players: {
-          ...baseState.players,
-          P1: {
-            ...baseState.players.P1,
-            board: {
-              ...baseState.players.P1.board,
-              [WuXing.WOOD]: { yin: -1, yang: 0 },
-            },
-          },
-        },
-      };
-
-      const repairAction = {
-        actionType: ActionType.AUTO,
-        player: 'P1' as const,
-        element: WuXing.WOOD,
-        polarity: Polarity.YIN,
-      };
-
-      const score = evaluator.evaluate(damagedState, yiWoodYin, repairAction);
-      expect(score.breakdown.repairScore).toBe(DEFAULT_STRATEGY_WEIGHTS.repairDamage);
-      expect(score.score).toBeGreaterThan(0);
-    });
-
     it('rewards lighting void node (0 -> 1) and reaching GuiYi (1, 1)', () => {
       const baseState = createInitialGameState();
       // P1 木阳已是 1，木阴为 0。使用 CONVERT 将其调息点亮木阴，达成归一！
@@ -198,69 +168,6 @@ describe('AI Strategy Engine (src/core/ai)', () => {
   });
 
   describe('2. Multi-Strategy Decision Divergence', () => {
-    it('differentiates defensive/balanced vs aggressive when self is damaged and opponent can be attacked', () => {
-      // 场景：
-      // P1 的木阳为 1，但水阴是道损 -1！
-      // 当前抽到 癸水 (阴)！
-      // P1 的候选包括：
-      // Option 1: AUTO 水 (阴)，修复自身水道损 (-1 -> 0)
-      // Option 2: ATK (如果满足) 或者其他。
-      // 更精准的对抗局面：
-      // P1 木归一 (1, 1)，火处于道损 (yin: -1, yang: 0)；P2 土归一 (1, 1)。
-      // 此时抽到 丁火 (阴)：
-      // 动作 A: AUTO 丁火 (阴)，修复己方火道损 (-1 -> 0)
-      // 动作 B: BURST_ATK 木 -> 土，强破 P2 的归一并触发连动！
-      const baseState = createInitialGameState();
-      const dingFireYin = TIAN_GAN_LIST[3]; // 丁火 (阴)
-
-      const dilemmaState: GameState = {
-        ...baseState,
-        players: {
-          ...baseState.players,
-          P1: {
-            ...baseState.players.P1,
-            board: {
-              ...baseState.players.P1.board,
-              [WuXing.WOOD]: { yin: 1, yang: 1 },
-              [WuXing.FIRE]: { yin: -1, yang: 0 },
-            },
-          },
-          P2: {
-            ...baseState.players.P2,
-            board: {
-              ...baseState.players.P2.board,
-              [WuXing.EARTH]: { yin: 1, yang: 1 },
-            },
-          },
-        },
-      };
-
-      const repairOption = {
-        actionType: ActionType.AUTO,
-        player: 'P1' as const,
-        element: WuXing.FIRE,
-        polarity: Polarity.YIN,
-      };
-
-      const attackOption = {
-        actionType: ActionType.BURST_ATK,
-        player: 'P1' as const,
-        sourceElement: WuXing.WOOD,
-        consumePolarity: Polarity.YANG,
-        polarity: Polarity.YIN,
-      };
-
-      const availableActions = [repairOption, attackOption];
-
-      // Defensive 策略：自保修复权重极高 (repairDamage=220 > attack 收益)
-      const defAction = defensiveStrategy(dilemmaState, dingFireYin, availableActions);
-      expect(defAction.actionType).toBe(ActionType.AUTO);
-
-      // Aggressive 策略：破坏对方归一与造成道损权重极高 (breakOpponentGuiYi=180 + suppress + burst=80 > repairDamage=50)
-      const aggAction = aggressiveStrategy(dilemmaState, dingFireYin, availableActions);
-      expect(aggAction.actionType).toBe(ActionType.BURST_ATK);
-    });
-
     it('differentiates rushGuiyuan vs aggressive when choosing between GuiYi completion and opponent suppression', () => {
       // 场景：
       // P1 木阳为 1，木阴为 0；P2 土归一 (1, 1)。
@@ -312,42 +219,6 @@ describe('AI Strategy Engine (src/core/ai)', () => {
       // aggressive 偏压制克破：应优先破坏对方归一 (ATK)
       const aggChoice = aggressiveStrategy(testState, jiaWoodYang, candidates);
       expect(aggChoice.actionType).toBe(ActionType.ATK);
-    });
-
-    it('balancedStrategy aligns with GDD: repairs damage before rushing unity', () => {
-      const baseState = createInitialGameState();
-      // P1 同时有修复机会 (水道损) 和点亮虚空机会
-      const testState: GameState = {
-        ...baseState,
-        players: {
-          ...baseState.players,
-          P1: {
-            ...baseState.players.P1,
-            board: {
-              ...baseState.players.P1.board,
-              [WuXing.WATER]: { yin: -1, yang: 0 },
-              [WuXing.WOOD]: { yin: 0, yang: 0 },
-            },
-          },
-        },
-      };
-
-      const repairAction = {
-        actionType: ActionType.AUTO,
-        player: 'P1' as const,
-        element: WuXing.WATER,
-        polarity: Polarity.YIN,
-      };
-
-      const lightAction = {
-        actionType: ActionType.AUTO,
-        player: 'P1' as const,
-        element: WuXing.WOOD,
-        polarity: Polarity.YANG,
-      };
-
-      const choice = balancedStrategy(testState, TIAN_GAN_LIST[9], [lightAction, repairAction]);
-      expect(choice).toEqual(repairAction);
     });
   });
 

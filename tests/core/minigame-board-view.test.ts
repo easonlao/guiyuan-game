@@ -1180,7 +1180,7 @@ describe('Minigame BoardView: 按住预览的路径箭头与幽灵态（票 04�
     view.setCandidates([{ player: 'P1', element: WuXing.WOOD, polarity: Polarity.YANG }]);
     view.setPreview({
       path: { kind: 'attack', from: WuXing.WOOD },
-      ghost: { player: 'P2', element: WuXing.EARTH, yin: -1, yang: 0 },
+      ghost: { player: 'P2', element: WuXing.EARTH, yin: 0, yang: 1 },
     });
     expect(view.preview).not.toBeNull();
     expect(ghostHighlightStrokes(render(view), view, 'P2', WuXing.EARTH).length).toBeGreaterThan(0);
@@ -1231,12 +1231,10 @@ describe('Minigame BoardView: 按住预览的路径箭头与幽灵态（票 04�
       breath: 1,
       rotation: 0,
     });
-    expect(getOrbVisualTransform(-1, 0, 1.5, 2)).toMatchObject({
-      dx: 0,
-      dy: 0,
-      breath: 1,
-      rotation: 0,
-    });
+    // 亢极（2,2）在零时刻呼吸恰好过零，改取非零时刻验证震颤档的呼吸与旋转确实存在。
+    const tremorZeroClock = getOrbVisualTransform(2, 2, 0, 0);
+    expect(tremorZeroClock.rotation).toBe(0);
+    expect(getOrbVisualTransform(2, 2, 1.8, 0).breath).not.toBe(1);
     const litTransform = getOrbVisualTransform(0, 1, 1.8, 4);
     expect(litTransform.dy).not.toBe(0);
     expect(litTransform.breath).not.toBe(1);
@@ -1699,7 +1697,7 @@ describe('Minigame BoardView: 渲染', () => {
     const populated = new RecordingContext();
     view.update(
       boardWith({ [WuXing.WATER]: { yin: 2, yang: 2 } }),
-      boardWith({ [WuXing.WOOD]: { yin: -1, yang: 1 } }),
+      boardWith({ [WuXing.WOOD]: { yin: 0, yang: 1 } }),
     );
     expect(() => view.render(populated.asContext())).not.toThrow();
     const populatedTexts = populated.texts.map((entry) => entry.text);
@@ -1759,8 +1757,8 @@ describe('Minigame BoardView: independent yin-yang fish', () => {
     return ctx.paths.filter((path) => path.points.length === 1);
   }
 
-  it('uses complementary S outlines and clips cracks / sparks for all sixteen level pairs', () => {
-    const levels = [-1, 0, 1, 2] as const;
+  it('uses complementary S outlines and clips sparks for all nine level pairs', () => {
+    const levels = [0, 1, 2] as const;
     for (const yin of levels)
       for (const yang of levels) {
         const ctx = new RecordingContext();
@@ -1769,25 +1767,15 @@ describe('Minigame BoardView: independent yin-yang fish', () => {
         const outer = ctx.arcs.filter((arc) => arc.radius === 20);
         expect(outer.map((arc) => arc.anticlockwise)).toEqual([true, false]);
         expect(ctx.arcs.filter((arc) => arc.radius === 10)).toHaveLength(4);
-        // 只有道损（裂纹）与加持（闪点）需要裁进鱼身；虚空 / 点亮不裁剪。
+        // 只有加持（闪点）需要裁进鱼身；虚空 / 点亮不裁剪。
         expect(ctx.calls.filter((call) => call === 'clip')).toHaveLength(
-          [yin, yang].filter((level) => level === -1 || level === 2).length,
+          [yin, yang].filter((level) => level === 2).length,
         );
       }
   });
 
-  it('encodes the four levels as a brightness ladder, all keeping an elemental outline', () => {
+  it('encodes the three levels as a brightness ladder, all keeping an elemental outline', () => {
     const palette = WUXING_PALETTE[WuXing.WOOD];
-
-    // 道损：暗化的元素色填充 + 暗化元素色描边 + 裂纹。
-    const damaged = new RecordingContext();
-    drawYinYangFish(damaged.asContext(), 0, 0, 20, Polarity.YANG, -1, WuXing.WOOD);
-    expect(bodyPaths(damaged).map((path) => path.color)).toEqual([palette.dark, palette.dark]);
-    expect(bodyPaths(damaged)[0].strokeWidth).toBe(0);
-    expect(bodyPaths(damaged)[1].strokeWidth).toBeGreaterThan(0);
-    expect(damaged.paths.some((path) => path.color === '#0b1d24' && path.strokeWidth === 2.5)).toBe(
-      true,
-    );
 
     // 虚空：空心，只有元素色淡描边；没有元素色实心填充（剩下的实心是阴阳对照眼）。
     const empty = new RecordingContext();

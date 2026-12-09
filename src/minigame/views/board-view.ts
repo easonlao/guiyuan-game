@@ -1007,7 +1007,6 @@ export class BoardView extends Container {
         match.element,
         polarity,
         after,
-        this._clock,
         transform,
         orbScale,
         this._breathPhase,
@@ -1476,8 +1475,8 @@ function withAlpha(hex: string, alpha: number): string {
 
 /**
  * 画一条 S 形阴阳鱼：色相恒表五行身份，等级只走亮度阶梯（ADR 0018）。
- * 虚空 = 空心（元素色淡描边、无填充）、点亮 = 元素色实心、加持 = 实心 + 径向光晕 + 闪点、
- * 道损 = 暗化元素色实心 + 裂纹；四档都保留元素色描边。
+ * 虚空 = 空心（元素色淡描边、无填充）、点亮 = 元素色实心、加持 = 实心 + 径向光晕 + 闪点；
+ * 三档都保留元素色描边。
  */
 export function drawYinYangFish(
   ctx: CanvasRenderingContext2D,
@@ -1492,10 +1491,10 @@ export function drawYinYangFish(
   const palette = WUXING_PALETTE[element];
   ctx.save();
   traceFishHalf(ctx, x, y, radius, polarity);
-  // 裂纹（道损）与闪点（加持）裁进鱼身；虚空是空心，不需要裁剪。
-  if (level === 2 || level === -1) ctx.clip();
+  // 闪点（加持）裁进鱼身；虚空是空心，不需要裁剪。
+  if (level === 2) ctx.clip();
   if (level !== 0) {
-    // 三档实心填充：点亮 = 元素本色、加持 = 径向光晕、道损 = 暗化元素色。
+    // 两档实心填充：点亮 = 元素本色、加持 = 径向光晕。
     if (level === 2) {
       const core = ctx.createRadialGradient(
         x,
@@ -1512,19 +1511,17 @@ export function drawYinYangFish(
       ctx.shadowColor = palette.main;
       ctx.shadowBlur = 7;
     } else {
-      ctx.fillStyle = level === -1 ? palette.dark : palette.main;
+      ctx.fillStyle = palette.main;
     }
     ctx.fill();
   }
-  // 四档都保留元素色描边：虚空最淡、道损暗化、点亮本色、加持亮色。
+  // 三档都保留元素色描边：虚空最淡、点亮本色、加持亮色。
   ctx.strokeStyle =
     level === 0
       ? withAlpha(palette.main, VOID_OUTLINE_ALPHA)
-      : level === -1
-        ? palette.dark
-        : level === 1
-          ? palette.main
-          : palette.light;
+      : level === 1
+        ? palette.main
+        : palette.light;
   ctx.lineWidth = level === 2 ? 2.2 : level === 0 ? 1.4 : 1;
   ctx.stroke();
   ctx.shadowBlur = 0;
@@ -1533,17 +1530,6 @@ export function drawYinYangFish(
   ctx.arc(x, eyeY, Math.max(2, radius * 0.13), 0, Math.PI * 2);
   ctx.fillStyle = yin ? '#112129' : '#e5eee4';
   ctx.fill();
-  if (level === -1) {
-    const side = yin ? -1 : 1;
-    ctx.beginPath();
-    ctx.moveTo(x + side * radius * 0.62, y - radius * 0.48);
-    ctx.lineTo(x + side * radius * 0.36, y - radius * 0.1);
-    ctx.lineTo(x + side * radius * 0.6, y + radius * 0.04);
-    ctx.lineTo(x + side * radius * 0.72, y + radius * 0.48);
-    ctx.strokeStyle = '#0b1d24';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-  }
   if (level === 2) {
     const sx = x + (yin ? -1 : 1) * radius * 0.66;
     ctx.beginPath();
@@ -1651,7 +1637,6 @@ function drawEnergyFishHalf(
   isYin: boolean,
   lv: NodeLevel,
   element: WuXing,
-  clock: number,
   pulse: number,
 ): void {
   const pal = ENERGY_ORB_PALETTE[element];
@@ -1681,141 +1666,6 @@ function drawEnergyFishHalf(
     ctx.globalAlpha = 0.85 + 0.15 * pulse;
     ctx.lineWidth = Math.max(1.0, radius * 0.04);
     ctx.stroke();
-    ctx.restore();
-    return;
-  }
-
-  if (lv === -1) {
-    const pieces: readonly {
-      dx: number;
-      dy: number;
-      rot: number;
-      poly: readonly [number, number][];
-    }[] = [
-      {
-        dx: -radius * 0.05,
-        dy: -radius * 0.05,
-        rot: -0.05,
-        poly: [
-          [-1.2, -1.2],
-          [1.2, -1.2],
-          [1.2, -0.18],
-          [-1.2, -0.04],
-        ],
-      },
-      {
-        dx: radius * 0.04,
-        dy: radius * 0.03,
-        rot: 0.04,
-        poly: [
-          [-1.2, 0.02],
-          [1.2, -0.12],
-          [1.2, 0.42],
-          [-1.2, 0.28],
-        ],
-      },
-      {
-        dx: -radius * 0.03,
-        dy: radius * 0.11,
-        rot: -0.08,
-        poly: [
-          [-1.2, 0.35],
-          [1.2, 0.49],
-          [1.2, 1.2],
-          [-1.2, 1.2],
-        ],
-      },
-    ];
-    for (let idx = 0; idx < pieces.length; idx += 1) {
-      const pc = pieces[idx];
-      const bob = Math.sin(clock * 2.1 + idx * 1.9) * radius * 0.02;
-      ctx.save();
-      ctx.translate(pc.dx, pc.dy + bob);
-      ctx.rotate(pc.rot);
-      ctx.beginPath();
-      for (let i = 0; i < pc.poly.length; i += 1) {
-        const [px, py] = pc.poly[i];
-        if (i === 0) ctx.moveTo(px * radius, py * radius);
-        else ctx.lineTo(px * radius, py * radius);
-      }
-      ctx.closePath();
-      ctx.clip();
-
-      traceYinFishLocal(ctx, radius);
-      ctx.save();
-      ctx.clip();
-      if (typeof ctx.createRadialGradient === 'function') {
-        const fg = ctx.createRadialGradient(0, eyeY, radius * 0.05, 0, 0, radius * 1.15);
-        if (isYin) {
-          fg.addColorStop(0, 'rgba(14, 17, 26, 0.94)');
-          fg.addColorStop(0.55, 'rgba(42, 48, 66, 0.78)');
-          fg.addColorStop(1, 'rgba(82, 92, 118, 0.35)');
-        } else {
-          fg.addColorStop(0, 'rgba(30, 34, 40, 0.90)');
-          fg.addColorStop(0.55, 'rgba(78, 86, 96, 0.72)');
-          fg.addColorStop(1, 'rgba(148, 156, 168, 0.35)');
-        }
-        ctx.fillStyle = fg;
-      } else {
-        ctx.fillStyle = isYin ? '#2a3042' : '#4e5660';
-      }
-      ctx.fillRect(-radius * 1.2, -radius * 1.2, radius * 2.4, radius * 2.4);
-      if (idx === 0) {
-        ctx.fillStyle = 'rgba(5, 7, 12, 0.92)';
-        ctx.beginPath();
-        ctx.arc(0, eyeY, radius * 0.16, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-
-      traceYinFishLocal(ctx, radius);
-      ctx.strokeStyle = isYin ? 'rgba(162, 178, 212, 0.86)' : 'rgba(212, 222, 236, 0.88)';
-      ctx.lineWidth = Math.max(1.1, radius * 0.05);
-      ctx.stroke();
-
-      // 断裂边界冷灰微提亮描边，确保三段碎裂缝隙在暗星背景上清晰可辨
-      ctx.save();
-      traceYinFishLocal(ctx, radius);
-      ctx.clip();
-      ctx.beginPath();
-      for (let i = 0; i < pc.poly.length; i += 1) {
-        const [px, py] = pc.poly[i];
-        if (i === 0) ctx.moveTo(px * radius, py * radius);
-        else ctx.lineTo(px * radius, py * radius);
-      }
-      ctx.closePath();
-      ctx.strokeStyle = isYin ? 'rgba(176, 192, 224, 0.82)' : 'rgba(220, 230, 242, 0.86)';
-      ctx.lineWidth = Math.max(1.0, radius * 0.045);
-      ctx.stroke();
-      ctx.restore();
-      ctx.restore();
-    }
-    for (let k = 0; k < 3; k += 1) {
-      const ph = (clock * 0.65 + k * 0.333) % 1;
-      const fade = Math.sin(ph * Math.PI);
-      if (fade <= 0.01) continue;
-      const px = -radius * (0.22 + k * 0.22);
-      const py = (k === 0 ? -radius * 0.05 : radius * 0.35) + ph * radius * 0.75;
-      const sz = Math.max(1.8, radius * 0.14 * (1 - ph * 0.4));
-      const moteColor = isYin ? '#6c7794' : '#a8b0bc';
-      ctx.save();
-      ctx.globalAlpha = fade * 0.72;
-      if (typeof ctx.createRadialGradient === 'function') {
-        const mg = ctx.createRadialGradient(px, py, 0, px, py, sz * 1.4);
-        mg.addColorStop(0, moteColor);
-        mg.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = mg;
-        ctx.beginPath();
-        ctx.arc(px, py, sz * 1.4, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.fillStyle = moteColor;
-        ctx.beginPath();
-        ctx.arc(px, py, sz * 0.7, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
     ctx.restore();
     return;
   }
@@ -1983,10 +1833,10 @@ function drawTaijiEnergyOrb(
     if (alpha < 1) {
       ctx.save();
       ctx.globalAlpha *= alpha;
-      drawEnergyFishHalf(ctx, radius, isYin, lv, element, clock, transform.pulse);
+      drawEnergyFishHalf(ctx, radius, isYin, lv, element, transform.pulse);
       ctx.restore();
     } else {
-      drawEnergyFishHalf(ctx, radius, isYin, lv, element, clock, transform.pulse);
+      drawEnergyFishHalf(ctx, radius, isYin, lv, element, transform.pulse);
     }
   };
   drawHalf(true, yin, halfAlphas?.yin ?? 1);
@@ -2144,7 +1994,6 @@ function drawGhostHalf(
   element: WuXing,
   polarity: Polarity,
   level: NodeLevel,
-  clock = 0,
   transform: OrbVisualTransform = IDENTITY_ORB_TRANSFORM,
   orbScale = 1,
   breathPhase = 0,
@@ -2153,14 +2002,14 @@ function drawGhostHalf(
   const wave = breathWave(breathPhase);
   const ghostAlpha = GHOST_ALPHA * (0.72 + 0.28 * wave);
   const pal = ENERGY_ORB_PALETTE[element];
-  const rimColor = level === -1 ? '#ff9494' : isYin ? pal.yinRim : pal.yangRim;
+  const rimColor = isYin ? pal.yinRim : pal.yangRim;
 
   ctx.save();
   enterOrbLocalSpace(ctx, x, y, transform, orbScale);
 
   ctx.save();
   ctx.globalAlpha *= ghostAlpha;
-  drawEnergyFishHalf(ctx, radius, isYin, level, element, clock, transform.pulse);
+  drawEnergyFishHalf(ctx, radius, isYin, level, element, transform.pulse);
   ctx.restore();
 
   ctx.save();

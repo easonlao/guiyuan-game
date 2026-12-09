@@ -38,7 +38,6 @@ describe('Ticket 05 - 调优动态策略 (dyn-v3-self7)', () => {
     // 推进权重 = 激进骨架 + 建设项上调；压制权重 = 激进
     expect(TUNED_DYNAMIC_POLICY.advanceWeights).toEqual({
       ...AGGRESSIVE_WEIGHTS,
-      repairDamage: 100,
       lightVoid: 100,
       reachGuiYi: 100,
       guiyuanProgress: 80,
@@ -129,7 +128,7 @@ describe('Ticket 05 - 候选 A/B/D/E 的机制与注册', () => {
     }
     expect(CANDIDATE_B.pointsConfig?.STATE_CHANGE.WEAKEN).toBe(0);
     expect(CANDIDATE_D.pointsConfig?.STATE_CHANGE.WEAKEN).toBe(0);
-    expect(CANDIDATE_D.pointsConfig?.STATE_CHANGE.CAUSE_DMG).toEqual({ yang: 120, yin: 100 });
+    expect(CANDIDATE_D.pointsConfig?.STATE_CHANGE.BREAK_LIGHT).toEqual({ yang: 120, yin: 100 });
   });
 
   it('候选 E：isBoardSettlement 覆盖被解析进 ResolvedCandidate，计分仍为 scoring', () => {

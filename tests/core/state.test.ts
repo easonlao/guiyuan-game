@@ -6,6 +6,7 @@ import {
   isNodeGuiYi,
   isNodeKangJi,
   isBoardGuiYuan,
+  countBoardGuiYi,
   clampNodeLevel,
   measureBoardDiff,
   canTianGanLightUnlightedSide,
@@ -55,9 +56,21 @@ describe('State Management & Boundary Rules', () => {
     expect(isBoardGuiYuan(winningBoard)).toBe(true);
   });
 
-  it('should clamp node level between -1 (DAMAGE) and 2 (BLESSED)', () => {
-    expect(clampNodeLevel(-5)).toBe(-1);
-    expect(clampNodeLevel(-1)).toBe(-1);
+  it('should count GuiYi nodes: only nodes with both sides >= 1', () => {
+    const board: BoardState = {
+      ...createEmptyBoard(),
+      [WuXing.WOOD]: { yin: 1, yang: 1 },
+      [WuXing.FIRE]: { yin: 2, yang: 1 },
+      [WuXing.EARTH]: { yin: 0, yang: 1 },
+    };
+    expect(countBoardGuiYi(board)).toBe(2);
+    expect(countBoardGuiYi(createEmptyBoard())).toBe(0);
+  });
+
+  it('should clamp node level between 0 (VOID) and 2 (BLESSED)', () => {
+    // 道损档已取消：下限为虚空 0，再低的值都夹到 0
+    expect(clampNodeLevel(-5)).toBe(0);
+    expect(clampNodeLevel(-1)).toBe(0);
     expect(clampNodeLevel(0)).toBe(0);
     expect(clampNodeLevel(1)).toBe(1);
     expect(clampNodeLevel(2)).toBe(2);
@@ -67,7 +80,8 @@ describe('State Management & Boundary Rules', () => {
   it('should create initial game state with round 1 and P1 active', () => {
     const state = createInitialGameState();
     expect(state.round).toBe(1);
-    expect(state.maxRounds).toBe(30);
+    // 兜底回合为 80（血量版平时无回合上限，打满 80 回合才按血量与盘面结算）
+    expect(state.maxRounds).toBe(80);
     expect(state.currentPlayer).toBe('P1');
     expect(state.isGameOver).toBe(false);
     expect(state.winner).toBeNull();
@@ -96,14 +110,15 @@ describe('State Management & Boundary Rules', () => {
         ...createEmptyBoard(),
         [WuXing.WOOD]: { yin: 1, yang: 1 },
       };
+      // 节点等级下限为 0（道损档已取消），两侧各降一级
       const next: BoardState = {
         ...prev,
-        [WuXing.WOOD]: { yin: 0, yang: -1 },
+        [WuXing.WOOD]: { yin: 0, yang: 0 },
       };
 
       expect(measureBoardDiff(prev, next)).toEqual({
         constructionLevels: 0,
-        suppressionLevels: 3,
+        suppressionLevels: 2,
       });
     });
   });

@@ -5,6 +5,7 @@ import { TurnManager, TurnPhase } from '../../src/core/logic/TurnManager.js';
 import { EventBus } from '../../src/core/logic/EventBus.js';
 import { createPRNG } from '../../src/core/utils/prng.js';
 import { getAvailableActions } from '../../src/core/logic/ActionCandidates.js';
+import { boardWith } from '../../tools/BoardFixture.js';
 
 describe('TurnManager (Lifecycle Engine & Burst Lock & Draw Rule)', () => {
   describe('1. Lifecycle and State Machine Flow', () => {
@@ -278,40 +279,41 @@ describe('TurnManager (Lifecycle Engine & Burst Lock & Draw Rule)', () => {
       expect(manager.getState().endReason).toBe('GUI_YUAN');
     });
 
-    it('at maxRounds limit, strictly awards victory to P2 (后手) when scores are tied', () => {
+    it('at the fallback round limit, awards victory to the side with more remaining HP', () => {
       // 1 round game: P1 acts, then P2 acts to close round 1
+      // 先手 6 血、后手 7 血：打满后比血量，后手胜
       const initialState = createInitialGameState(1);
       const manager = new TurnManager({ initialState });
 
-      // Round 1 P1: AUTO (+1 pt)
+      // Round 1 P1: AUTO
       const res1 = manager.step();
       expect(res1.success).toBe(true);
       expect(manager.getState().round).toBe(1);
       expect(manager.getState().currentPlayer).toBe('P2');
       expect(manager.getState().isGameOver).toBe(false);
 
-      // Round 1 P2: AUTO (+1 pt) -> scores are equal (1 vs 1), round 1 completes, game over!
+      // Round 1 P2: AUTO -> round 1 completes, game over by HP
       const res2 = manager.step();
       expect(res2.success).toBe(true);
       expect(manager.getCurrentPhase()).toBe(TurnPhase.GAME_OVER);
       expect(manager.getState().isGameOver).toBe(true);
-      expect(manager.getState().endReason).toBe('MAX_ROUNDS');
+      expect(manager.getState().endReason).toBe('ROUND_LIMIT');
 
-      // Verify tie condition: scores are tied, P2 (后手) strictly wins!
-      expect(manager.getState().players.P1.score).toBe(manager.getState().players.P2.score);
+      expect(manager.getState().players.P1.hp).toBe(6);
+      expect(manager.getState().players.P2.hp).toBe(7);
       expect(manager.getState().winner).toBe('P2');
     });
 
-    it('at maxRounds limit, P1 wins when P1 score > P2 score', () => {
+    it('at the fallback round limit, P1 wins when P1 has more HP', () => {
       let state = createInitialGameState(1);
-      // Give P1 higher score, start at P2's turn in round 1
+      // Give P1 more HP, start at P2's turn in round 1
       state = {
         ...state,
         currentPlayer: 'P2',
         players: {
           ...state.players,
-          P1: { ...state.players.P1, score: 200 },
-          P2: { ...state.players.P2, score: 10 },
+          P1: { ...state.players.P1, hp: 5 },
+          P2: { ...state.players.P2, hp: 2 },
         },
       };
 
@@ -320,10 +322,62 @@ describe('TurnManager (Lifecycle Engine & Burst Lock & Draw Rule)', () => {
 
       expect(manager.getState().isGameOver).toBe(true);
       expect(manager.getState().winner).toBe('P1');
-      expect(manager.getState().endReason).toBe('MAX_ROUNDS');
+      expect(manager.getState().endReason).toBe('ROUND_LIMIT');
     });
 
-    it('allows extra action on final round before triggering MAX_ROUNDS game over', () => {
+    it('at the fallback round limit, breaks an HP tie by board progress', () => {
+      let state = createInitialGameState(1);
+      // 双方都是 4 血、空盘；后手这一步会点亮 1 侧：未点亮侧数少者（后手）胜
+      state = {
+        ...state,
+        currentPlayer: 'P2',
+        players: {
+          ...state.players,
+          P1: { ...state.players.P1, hp: 4 },
+          P2: { ...state.players.P2, hp: 4 },
+        },
+      };
+
+      const manager = new TurnManager({ initialState: state });
+      // 后手走一步合法动作：空盘上只能是自动吸纳，点亮 1 侧
+      manager.startTurn();
+      const acted = manager.executeAction(manager.getAvailableActions()[0]);
+      expect(acted.success).toBe(true);
+
+      expect(manager.getState().isGameOver).toBe(true);
+      expect(manager.getState().endReason).toBe('ROUND_LIMIT');
+      expect(manager.getState().winner).toBe('P2');
+    });
+
+    it('at the fallback round limit, falls back to board progress when HP is equal', () => {
+      let state = createInitialGameState(1);
+      // 双方都是 4 血；先手盘面点亮了 2 侧，后手是空盘：未点亮侧数少者（先手）胜
+      state = {
+        ...state,
+        currentPlayer: 'P2',
+        players: {
+          ...state.players,
+          P1: {
+            ...state.players.P1,
+            hp: 4,
+            board: boardWith({ [WuXing.WOOD]: { yin: 1, yang: 1 } }),
+          },
+          P2: { ...state.players.P2, hp: 4 },
+        },
+      };
+
+      const manager = new TurnManager({ initialState: state });
+      // 后手走一步合法动作（空盘上只能是自动吸纳，至多点亮 1 侧）：先手未点亮侧更少
+      manager.startTurn();
+      const acted = manager.executeAction(manager.getAvailableActions()[0]);
+      expect(acted.success).toBe(true);
+
+      expect(manager.getState().isGameOver).toBe(true);
+      expect(manager.getState().endReason).toBe('ROUND_LIMIT');
+      expect(manager.getState().winner).toBe('P1');
+    });
+
+    it('allows extra action on final round before triggering ROUND_LIMIT game over', () => {
       // Max 2 rounds game, P2 achieves GuiYi on round 2
       let state = createInitialGameState(2);
       state = {
@@ -370,9 +424,9 @@ describe('TurnManager (Lifecycle Engine & Burst Lock & Draw Rule)', () => {
       const res2 = manager.executeAction(manager.getAvailableActions()[0]);
       expect(res2.success).toBe(true);
 
-      // Now MAX_ROUNDS game over is triggered!
+      // Now the fallback round-limit settlement is triggered!
       expect(manager.getState().isGameOver).toBe(true);
-      expect(manager.getState().endReason).toBe('MAX_ROUNDS');
+      expect(manager.getState().endReason).toBe('ROUND_LIMIT');
     });
   });
 
@@ -475,7 +529,7 @@ describe('TurnManager (Lifecycle Engine & Burst Lock & Draw Rule)', () => {
       expect(onGameOver).toHaveBeenCalledWith(
         expect.objectContaining({
           winner: expect.anything(),
-          endReason: 'MAX_ROUNDS',
+          endReason: 'ROUND_LIMIT',
         }),
       );
     });

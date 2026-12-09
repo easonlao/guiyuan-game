@@ -13,7 +13,11 @@ const SEED_JIA = 7;
 
 /** 把 P1 的木节点设成指定等级，其余盘面保持初始状态（fixture 见 `tools/BoardFixture.ts`）。 */
 function stateWithWood(wood: { yin: NodeLevel; yang: NodeLevel }): GameState {
-  return gameStateWith({ P1: { [WuXing.WOOD]: wood } });
+  return gameStateWith({
+    P1: { [WuXing.WOOD]: wood },
+    // 相克目标土留一层阴护体，保证普通【破】是合法候选。
+    P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
+  });
 }
 
 /** 用指定 P1 木节点盘面 + 固定种子构造真实 TurnManager。 */
@@ -100,9 +104,9 @@ describe('ActionBarView: 动作派发', () => {
       polarity: Polarity.YIN,
     });
 
-    // 破：相克目标为土，阴侧 0 → -1；行动权交给 P2，本回合结束
+    // 破：相克目标土的阴护体 1 → 0；行动权交给 P2，本回合结束
     const state = manager.getState();
-    expect(state.players.P2.board[WuXing.EARTH].yin).toBe(-1);
+    expect(state.players.P2.board[WuXing.EARTH].yin).toBe(0);
     expect(state.players.P1.board[WuXing.WOOD]).toEqual({ yin: 0, yang: 1 });
     expect(state.currentPlayer).toBe('P2');
     expect(state.round).toBe(1);

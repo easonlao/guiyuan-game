@@ -1,6 +1,15 @@
 /**
  * 归元弈 (Guiyuan) - 动作解析器 (ActionResolver)
  * 纯函数核心逻辑：接收 GameState 与 ActionPayload，返回全新的 GameState
+ *
+ * 胜负规则（血量版）：先手 6 血、后手 7 血。
+ *   - 【破】对「对手相克节点」发起 1 次攻击；【强破】对同一目标连打 2 次，两次独立结算。
+ *   - 每次攻击的命中判定看对手该节点的阴侧：阴侧 ≥ 1 → 被挡下，阴侧 -1，不掉血；
+ *     阴侧 = 0（且阳侧 > 0）→ 打中，对手掉 1 血，盘面不变。
+ *   - 血量归零 → 判负；五个节点双侧都 ≥ 1（归元）→ 立即获胜。
+ *     同一招里两者同时发生时归元方赢：已归元的一方不会因血量归零输掉，
+ *     对手把他打到 0 血时对局当场结束、判归元方胜（即使那一招是自带连动的强破）。
+ *   - 平时无回合上限；第 `maxRounds` 个大回合闭合仍未分出，比剩余血量 → 未点亮侧数 → 平。
  */
 
 import {
@@ -22,9 +31,9 @@ import {
   clampNodeLevel,
   isBoardGuiYuan,
   isNodeGuiYi,
-  countBoardDamage,
   countBoardGuiYi,
   isBoardTingPai,
+  settleByRoundLimit,
 } from './State.js';
 import { getMinusTargetPolarity, getPlusTargetPolarity } from './ActionCandidates.js';
 import { ScoreCalculator } from './ScoreCalculator.js';
@@ -36,10 +45,10 @@ export class ActionResolver {
   constructor(private readonly scoreCalculator: ScoreCalculator = new ScoreCalculator()) {}
 
   /**
-   * 攻击状态分按行动前对手盘面归一进度定价（ticket 05 候选 A）。
+   * 攻击状态分按行动前对手盘面归一进度定价。
    *
-   * 只缩放攻击状态分（CAUSE_DMG / BREAK_LIGHT / WEAKEN）；行为分、里程碑与
-   * 己方建设分不受影响。`ATTACK_PROGRESS_SCALE` 未配置时恒等。
+   * 只缩放攻击状态分（BREAK_LIGHT / WEAKEN），只影响 AI 启发式估值，不影响胜负。
+   * `ATTACK_PROGRESS_SCALE` 未配置时恒等。
    */
   private scaledAttackTransitionPoints(
     prevLevel: NodeLevel,
@@ -60,14 +69,64 @@ export class ActionResolver {
   }
 
   /**
+   * 对对手的一个节点连续发起 `count` 次攻击，每次独立结算，返回合计打掉的血量。
+   *
+   * 命中判定（阴挡刀）：目标是「对方该节点的阴侧」——
+   *   - 阴侧 ≥ 1：被挡下，阴侧 -1，不掉血；
+   *   - 阴侧 = 0 且阳侧 > 0：打中，对手掉 1 血（盘面不变）；
+   *   - 双侧均为 0：无有效目标，这一下不产生任何效果（「破」此时不可用）。
+   *
+   * 每一下都按当时的盘面判定落点，载荷里的 `polarity` 不参与——
+   * 强破的第二下必须能看到「第一下已打掉护体」，否则就不是独立结算。
+   */
+  private applyStrikes(
+    targetElement: WuXing,
+    count: number,
+    readOpponentBoard: () => BoardState,
+    patchOpponentNode: (element: WuXing, patch: Partial<NodeData>) => void,
+    opponentBoardBeforeAction: BoardState,
+  ): number {
+    let damage = 0;
+    for (let pass = 0; pass < count; pass++) {
+      // 每一下都重新读盘面（上一下可能已经改了阴侧），这就是「两次独立结算」。
+      const targetNode = readOpponentBoard()[targetElement];
+      const polarity = getMinusTargetPolarity(targetNode);
+      if (polarity === null) {
+        break;
+      }
+      if (polarity === Polarity.YANG) {
+        // 阴侧已空，打中本体：掉 1 血，盘面不变。
+        damage += 1;
+        continue;
+      }
+      // 阴侧 ≥ 1：被挡下，阴侧 -1。
+      const prevLevel = targetNode.yin;
+      const newLevel = clampNodeLevel(prevLevel - 1);
+      patchOpponentNode(targetElement, { yin: newLevel });
+      this.lastAttackPoints += this.scaledAttackTransitionPoints(
+        prevLevel,
+        newLevel,
+        Polarity.YIN,
+        opponentBoardBeforeAction,
+      );
+    }
+    return damage;
+  }
+
+  /** 一次 `resolve` 内的攻击状态分累加器（AI 启发式估值用）。 */
+  private lastAttackPoints = 0;
+
+  /**
    * 解析动作执行
    */
   resolve(state: GameState, payload: ActionPayload): ActionResult {
+    this.lastAttackPoints = 0;
     if (state.isGameOver) {
       return {
         nextState: state,
         success: false,
         scoreDelta: 0,
+        damageDealt: 0,
         extraTurn: false,
         // Stryker disable next-line StringLiteral: 终局提示文案不参与断言（不可观测）
         message: '对局已结束',
@@ -107,7 +166,10 @@ export class ActionResolver {
       };
     };
 
+    // AI 启发式估值分（不是游戏分数：不进 GameState、不参与胜负，只回给估值器）
     let scoreDelta = 0;
+    // 本次动作打掉对手的血量（被挡下 / 落空为 0）
+    let damageDealt = 0;
     let extraTurn = false;
     // Stryker disable next-line BooleanLiteral: success 初值仅在非法 actionType 下可观测；枚举各 case 均显式置 true，生产不可达
     let success = false;
@@ -124,7 +186,7 @@ export class ActionResolver {
         if (!element || !polarity) {
           // oxfmt-ignore
           // Stryker disable next-line ObjectLiteral, BooleanLiteral, StringLiteral: 同上，不可达返回
-          return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: '缺少天干属性或极性' };
+          return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: '缺少天干属性或极性' };
         }
         // Stryker disable next-line AssignmentOperator: AUTO 行为分恒为 0（ACTION.AUTO=0），+= 0 与 -= 0 等价
         scoreDelta += this.scoreCalculator.calculateActionPoints(ActionType.AUTO);
@@ -155,7 +217,7 @@ export class ActionResolver {
         if (!element) {
           // oxfmt-ignore
           // Stryker disable next-line ObjectLiteral, BooleanLiteral, StringLiteral: 同上，不可达返回
-          return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: '缺少指定元素' };
+          return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: '缺少指定元素' };
         }
         // 调息转到相反极性
         const targetPolarity =
@@ -171,6 +233,7 @@ export class ActionResolver {
             nextState: state,
             success: false,
             scoreDelta: 0,
+            damageDealt: 0,
             extraTurn: false,
             message: '目标极性已处于点亮或加持状态，严禁调息',
           };
@@ -196,7 +259,7 @@ export class ActionResolver {
         if (!sourceElement) {
           // oxfmt-ignore
           // Stryker disable next-line ObjectLiteral, BooleanLiteral, StringLiteral: 同上，不可达返回
-          return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: '缺少源五行' };
+          return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: '缺少源五行' };
         }
         scoreDelta += this.scoreCalculator.calculateActionPoints(ActionType.TRANS);
         const targetElement = GENERATION_CYCLE[sourceElement];
@@ -225,19 +288,16 @@ export class ActionResolver {
         if (!sourceElement) {
           // oxfmt-ignore
           // Stryker disable next-line ObjectLiteral, BooleanLiteral, StringLiteral: 同上，不可达返回
-          return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: '缺少源五行' };
+          return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: '缺少源五行' };
         }
         scoreDelta += this.scoreCalculator.calculateActionPoints(ActionType.ATK);
         const targetElement = OVERCOMING_CYCLE[sourceElement];
-        const polarity = payload.polarity || Polarity.YANG;
-        const targetNode = nextOpponentBoard[targetElement];
-        const prevLevel = targetNode[polarity];
-        const newLevel = clampNodeLevel(prevLevel - 1);
-        patchOpponentNode(targetElement, { [polarity]: newLevel });
-        scoreDelta += this.scaledAttackTransitionPoints(
-          prevLevel,
-          newLevel,
-          polarity,
+        // 【破】= 对相克节点发起 1 次攻击（见 applyStrikes）。
+        damageDealt += this.applyStrikes(
+          targetElement,
+          1,
+          () => nextOpponentBoard,
+          patchOpponentNode,
           opponentPlayer.board,
         );
         success = true;
@@ -251,13 +311,13 @@ export class ActionResolver {
         if (!sourceElement) {
           // oxfmt-ignore
           // Stryker disable next-line ObjectLiteral, BooleanLiteral, StringLiteral: 同上，不可达返回
-          return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: '爆发需指定归一源节点' };
+          return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: '爆发需指定归一源节点' };
         }
         const sourceNode = nextActiveBoard[sourceElement];
         if (!isNodeGuiYi(sourceNode)) {
           // oxfmt-ignore
           // Stryker disable next-line StringLiteral: 失败原因文案不参与断言（不可观测）
-          return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: '源节点未达成归一，无法爆发' };
+          return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: '源节点未达成归一，无法爆发' };
         }
         scoreDelta += this.scoreCalculator.calculateActionPoints(ActionType.BURST);
         // 消耗源节点一侧（不计状态分；因此失去归一时也不扣分）
@@ -297,41 +357,28 @@ export class ActionResolver {
         if (!sourceElement) {
           // oxfmt-ignore
           // Stryker disable next-line ObjectLiteral, BooleanLiteral, StringLiteral: 同上，不可达返回
-          return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: '强破需指定归一源节点' };
+          return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: '强破需指定归一源节点' };
         }
         const sourceNode = nextActiveBoard[sourceElement];
         if (!isNodeGuiYi(sourceNode)) {
           // oxfmt-ignore
           // Stryker disable next-line StringLiteral: 失败原因文案不参与断言（不可观测）
-          return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: '源节点未达成归一，无法强破' };
+          return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: '源节点未达成归一，无法强破' };
         }
         scoreDelta += this.scoreCalculator.calculateActionPoints(ActionType.BURST_ATK);
         // 消耗源节点一侧（不计状态分；因此失去归一时也不扣分）
         patchActiveNode(sourceElement, {
           [consumePolarity]: clampNodeLevel(sourceNode[consumePolarity] - 1),
         });
-        // 强破对手相克节点：两次独立的 -1，每次之前重新读盘面并按阴优先选侧；
-        // 双侧均已到道损 -1 时即止（不反转、不溢出）。
-        // 两次转移的攻击状态分都按行动前对手盘面归一进度缩放。
+        // 强破对手相克节点：对同一目标连打 2 次，两次独立结算（每次都重新读盘面判「挡下 / 打中」）。
         const targetElement = OVERCOMING_CYCLE[sourceElement];
-        for (let pass = 0; pass < BURST_PASSES; pass++) {
-          const targetNode = nextOpponentBoard[targetElement];
-          const targetPolarity = getMinusTargetPolarity(targetNode);
-          if (targetPolarity === null) {
-            break;
-          }
-          const prevLevel = targetNode[targetPolarity];
-          const newLevel = clampNodeLevel(prevLevel - 1);
-          patchOpponentNode(targetElement, {
-            [targetPolarity]: newLevel,
-          });
-          scoreDelta += this.scaledAttackTransitionPoints(
-            prevLevel,
-            newLevel,
-            targetPolarity,
-            opponentPlayer.board,
-          );
-        }
+        damageDealt += this.applyStrikes(
+          targetElement,
+          BURST_PASSES,
+          () => nextOpponentBoard,
+          patchOpponentNode,
+          opponentPlayer.board,
+        );
         extraTurn = true;
         success = true;
         break;
@@ -346,7 +393,7 @@ export class ActionResolver {
         if (!element || !polarity) {
           // oxfmt-ignore
           // Stryker disable next-line ObjectLiteral, BooleanLiteral, StringLiteral: 同上，不可达返回
-          return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message: '缺少天干属性或极性' };
+          return { nextState: state, success: false, scoreDelta: 0, damageDealt: 0, extraTurn: false, message: '缺少天干属性或极性' };
         }
         const node = nextActiveBoard[element];
         const prevLevel = node[polarity];
@@ -373,7 +420,14 @@ export class ActionResolver {
     // Stryker disable next-line BlockStatement: switch 穷举全部 ActionType 且各 case 均置 success=true，此兜底仅非法 actionType 可达
     if (!success) {
       // Stryker disable next-line ObjectLiteral, BooleanLiteral: 同上，不可达返回
-      return { nextState: state, success: false, scoreDelta: 0, extraTurn: false, message };
+      return {
+        nextState: state,
+        success: false,
+        scoreDelta: 0,
+        damageDealt: 0,
+        extraTurn: false,
+        message,
+      };
     }
 
     // 检查节点归一里程碑增量 (guiYiDelta)
@@ -389,8 +443,12 @@ export class ActionResolver {
     if (guiYiDelta > 0) {
       scoreDelta += this.scoreCalculator.calculateGuiYiMilestonePoints(guiYiDelta);
     }
+    // 把本招攻击产生的状态分并入估值分
+    scoreDelta += this.lastAttackPoints;
+    this.lastAttackPoints = 0;
 
-    const nextScore = activePlayer.score + scoreDelta;
+    // 本招打掉对手的血量（最低为 0）
+    const opponentHp = Math.max(0, opponentPlayer.hp - damageDealt);
 
     // 检查是否达成“五行归元”
     const hasGuiYuan = isBoardGuiYuan(nextActiveBoard);
@@ -410,11 +468,10 @@ export class ActionResolver {
 
     let isGameOver = false;
     let winner: PlayerId | 'DRAW' | null = null;
-    let endReason: 'GUI_YUAN' | 'MAX_ROUNDS' | null = null;
+    let endReason: GameState['endReason'] = null;
 
-    let finalActiveScore = nextScore;
-    let finalOpponentScore = opponentPlayer.score;
-
+    // 终局判定顺序：归元 > 血量归零 > 回合兜底——同一招里归元与掉血同时发生时，归元方赢。
+    // 所以血量归零只在「双方都未锁定归元」时才判负：已归元的一方不会因血量归零输掉。
     if (activePlayerId === 'P1') {
       // 先手 (P1) 行动阶段
       if (nextLockedGuiYuan.P1) {
@@ -430,6 +487,12 @@ export class ActionResolver {
           isGameOver = false;
           extraTurn = false;
         }
+      } else if (opponentHp <= 0) {
+        // 先手把后手打到 0 血，且先手未锁定归元 → 先手胜
+        isGameOver = true;
+        winner = 'P1';
+        endReason = 'HP_ZERO';
+        extraTurn = false;
       }
     } else {
       // 后手 (P2) 行动阶段
@@ -441,32 +504,40 @@ export class ActionResolver {
         winner = 'P2';
         endReason = 'GUI_YUAN';
         extraTurn = false;
-      } else if (!extraTurn) {
-        // P2 未达成归元，且完成了非连动常规行动 (大回合闭合)
-        if (nextLockedGuiYuan.P1) {
-          // P1 此前已锁定归元，P2 追平失败 -> 判定先手获胜
+      } else if (nextLockedGuiYuan.P1) {
+        // P1 此前已锁定归元：归元优先于血量——后手即便本招把先手打到 0 血，也不因此获胜。
+        // 打到 0 血时对局在强破这一下立即结束（不保留连动的额外行动）；没打到 0 则照旧等回合闭合。
+        if (opponentHp <= 0) {
           isGameOver = true;
           winner = 'P1';
           endReason = 'GUI_YUAN';
-        } else if (state.round >= state.maxRounds) {
-          // 双方均未归元，且达到回合上限 -> MAX_ROUNDS 终局结算
+          extraTurn = false;
+        } else if (!extraTurn) {
+          // P2 完成非连动常规行动 (大回合闭合) 仍未追平 -> 判定先手获胜
           isGameOver = true;
-          endReason = 'MAX_ROUNDS';
-
-          const activeDamage = countBoardDamage(nextActiveBoard);
-          const opponentDamage = countBoardDamage(nextOpponentBoard);
-
-          finalActiveScore -= this.scoreCalculator.calculateDamagePenalty(activeDamage);
-          finalOpponentScore -= this.scoreCalculator.calculateDamagePenalty(opponentDamage);
-
-          if (finalActiveScore > finalOpponentScore) {
-            winner = activePlayerId;
-          } else if (finalOpponentScore > finalActiveScore) {
-            winner = opponentPlayerId;
-          } else {
-            // 平局后手胜
-            winner = 'P2';
-          }
+          winner = 'P1';
+          endReason = 'GUI_YUAN';
+        }
+      } else if (opponentHp <= 0) {
+        // 后手把先手打到 0 血，且双方都未锁定归元 → 后手胜
+        isGameOver = true;
+        winner = 'P2';
+        endReason = 'HP_ZERO';
+        extraTurn = false;
+      } else if (!extraTurn) {
+        // P2 未达成归元，且完成了非连动常规行动 (大回合闭合)
+        if (state.round >= state.maxRounds) {
+          // 打满兜底回合仍未分出胜负 → 比剩余血量 → 未点亮侧数 → 平
+          isGameOver = true;
+          endReason = 'ROUND_LIMIT';
+          winner = settleByRoundLimit({
+            ...state,
+            players: {
+              ...state.players,
+              [activePlayerId]: { ...activePlayer, hp: activePlayer.hp, board: nextActiveBoard },
+              [opponentPlayerId]: { ...opponentPlayer, hp: opponentHp, board: nextOpponentBoard },
+            },
+          });
         }
       }
     }
@@ -503,12 +574,11 @@ export class ActionResolver {
         ...state.players,
         [activePlayerId]: {
           ...activePlayer,
-          score: finalActiveScore,
           board: nextActiveBoard,
         },
         [opponentPlayerId]: {
           ...opponentPlayer,
-          score: finalOpponentScore,
+          hp: opponentHp,
           board: nextOpponentBoard,
         },
       },
@@ -522,6 +592,7 @@ export class ActionResolver {
       nextState,
       success: true,
       scoreDelta,
+      damageDealt,
       extraTurn,
       message,
     };

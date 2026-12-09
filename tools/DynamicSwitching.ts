@@ -361,7 +361,6 @@ export const TUNED_DYNAMIC_POLICY: DynamicSwitchPolicy = {
   shouldAdvanceWhenAtkTempoZero: true,
   advanceWeights: {
     ...AGGRESSIVE_WEIGHTS,
-    repairDamage: 100,
     lightVoid: 100,
     reachGuiYi: 100,
     guiyuanProgress: 80,
@@ -405,28 +404,26 @@ export const PURE_EXTREMES_POLICY: DynamicSwitchPolicy = {
   shouldAdvanceWhenNoAtkTempo: false,
   shouldAdvanceWhenAtkTempoZero: true,
   advanceWeights: {
-    repairDamage: 120,
     reachGuiYi: 300,
     lightVoid: 120,
     reachKangJi: 60,
     guiyuanProgress: 200,
     burstExtraTurn: 120,
     breakOpponentGuiYi: 0,
-    causeDamage: 0,
+    hpDamage: 0,
     suppressNode: 0,
     scoreDeltaWeight: 0,
     winReward: 10000,
     baseActionBias: {},
   },
   suppressWeights: {
-    repairDamage: 0,
     reachGuiYi: 0,
     lightVoid: 0,
     reachKangJi: 0,
     guiyuanProgress: 0,
     burstExtraTurn: 0,
     breakOpponentGuiYi: 300,
-    causeDamage: 200,
+    hpDamage: 2000,
     suppressNode: 100,
     scoreDeltaWeight: 0,
     winReward: 0,
@@ -490,7 +487,7 @@ export interface DynamicMatchup {
   readonly p2WinRate: number;
   readonly guiYuanRate: number;
   readonly avgRounds: number;
-  readonly opponentResidualDamage: number;
+  readonly hpZeroRate: number;
 }
 
 /** 单个动态策略的完整结果。 */
@@ -606,7 +603,7 @@ export function runDynamicSwitchingExperiment(
         p2WinRate: matchup.p2WinRate,
         guiYuanRate: matchup.guiYuanRate,
         avgRounds: matchup.avgRounds,
-        opponentResidualDamage: matchup.opponentResidualDamage,
+        hpZeroRate: matchup.hpZeroRate,
       };
     });
 
@@ -725,7 +722,7 @@ export function formatDynamicMatchupDetail(policyReport: DynamicPolicyReport): s
   lines.push('### 逐对明细（动态 vs 静态）');
   lines.push('');
   lines.push(
-    '| 静态预设 | 动态胜率 | 静态胜率 | 样本 | 归元率 | 平均大回合 | 对手残留道损 | 流局率 / 先后手胜率 |',
+    '| 静态预设 | 动态胜率 | 静态胜率 | 样本 | 归元率 | 平均大回合 | 血量归零占比 | 流局率 / 先后手胜率 |',
   );
   lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |');
   for (const matchup of policyReport.matchups) {
@@ -737,7 +734,7 @@ export function formatDynamicMatchupDetail(policyReport: DynamicPolicyReport): s
         matchup.staticWinRate,
       )} | ${matchup.matches} | ${percent(matchup.guiYuanRate)} | ${matchup.avgRounds.toFixed(
         2,
-      )} | ${matchup.opponentResidualDamage.toFixed(2)} | ${drawPaired} |`,
+      )} | ${percent(matchup.hpZeroRate)} | ${drawPaired} |`,
     );
   }
   return lines.join('\n');

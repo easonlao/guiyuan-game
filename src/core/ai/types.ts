@@ -9,8 +9,8 @@ import { ActionPayload, ActionType, GameState, TianGanInfo } from '../types/doma
  * 启发式策略权重配置 (StrategyWeights)
  */
 export interface StrategyWeights {
-  /** 修复己方道损 (-1 -> 0 或 -1 -> 1) 的价值权重 */
-  readonly repairDamage: number;
+  /** 每打中对手 1 点血的价值权重（阴侧挡下记 0）。 */
+  readonly hpDamage: number;
 
   /** 点亮虚空侧 (0 -> 1) 的价值权重 */
   readonly lightVoid: number;
@@ -30,9 +30,6 @@ export interface StrategyWeights {
   /** 破坏敌方归一状态 (原本归一，受击后不再归一) 的价值权重 */
   readonly breakOpponentGuiYi: number;
 
-  /** 造成敌方道损 (0 -> -1) 的价值权重 */
-  readonly causeDamage: number;
-
   /** 爆发连动额外行动 (BURST / BURST_ATK 带来的 extraTurn) 的价值权重 */
   readonly burstExtraTurn: number;
 
@@ -50,11 +47,11 @@ export interface StrategyWeights {
  * 动作评估得分细分项
  */
 export interface ActionScoreBreakdown {
-  /** 自保修复得分 */
-  readonly repairScore: number;
+  /** 打进血量得分（本招打掉的血 × 权重；击杀另计终局胜奖励） */
+  readonly hpScore: number;
   /** 归元推进得分 (包含点亮虚空、达成归一、加持亢极、全归元推进) */
   readonly unityScore: number;
-  /** 压制克破得分 (包含降级、破归一、造成道损) */
+  /** 压制克破得分 (包含降级、破归一) */
   readonly suppressionScore: number;
   /** 连动收益得分 (extraTurn) */
   readonly burstScore: number;

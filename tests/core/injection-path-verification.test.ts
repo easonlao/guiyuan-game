@@ -66,13 +66,12 @@ const ATTACK_HEAVY_POINTS_CONFIG: PointsConfig = {
   ...POINTS_CONFIG,
   STATE_CHANGE: {
     ...POINTS_CONFIG.STATE_CHANGE,
-    CAUSE_DMG: { yang: 3000, yin: 2500 },
-    BREAK_LIGHT: { yang: 2000, yin: 1500 },
+    BREAK_LIGHT: { yang: 3000, yin: 2500 },
     WEAKEN: 2000,
   },
 };
 
-/** 全部计分来源归零：既改变终局分数，也等价于对 AI 关闭计分轴。 */
+/** 全部启发式估值来源归零：AI 的 scoreDelta 轴随之关闭，但盘面权重仍生效。 */
 const ZERO_POINTS_CONFIG: PointsConfig = {
   ...POINTS_CONFIG,
   ACTION: {
@@ -84,15 +83,12 @@ const ZERO_POINTS_CONFIG: PointsConfig = {
     BURST_ATK: 0,
   },
   STATE_CHANGE: {
-    REPAIR_DMG: { yang: 0, yin: 0 },
     LIGHT_UP: 0,
     BLESSING: 0,
-    CAUSE_DMG: { yang: 0, yin: 0 },
     BREAK_LIGHT: { yang: 0, yin: 0 },
     WEAKEN: 0,
   },
   GUI_YI_MILESTONE: 0,
-  DAMAGE_PENALTY: 0,
 };
 
 // ---------------------------------------------------------------------------
@@ -195,7 +191,7 @@ const MATCH_INJECTION_POINTS: readonly InjectionPoint<MatchResult>[] = [
   },
   {
     point: 'scoreConfig（解析器路径）',
-    consumer: 'HeadlessMatch → ActionResolver → 终局分数',
+    consumer: 'HeadlessMatch → ActionResolver → scoreDelta → AI 动作轨迹',
     terminalOnly: false,
     run: (perturbed, connected) => {
       // 断开时退回默认 POINTS_CONFIG
@@ -204,13 +200,13 @@ const MATCH_INJECTION_POINTS: readonly InjectionPoint<MatchResult>[] = [
           ? ZERO_POINTS_CONFIG
           : POINTS_CONFIG
         : POINTS_CONFIG;
-      return new HeadlessMatch().run(balancedStrategy, balancedStrategy, {
+      return new HeadlessMatch().run(BALANCED_WEIGHTS, BALANCED_WEIGHTS, {
         seed: SEED,
         maxRounds: MAX_ROUNDS,
         scoreConfig,
       });
     },
-    observe: (r) => [r.finalP1Score, r.finalP2Score],
+    observe: (r) => r.record.actions,
   },
   {
     point: 'scoreConfig（AI 估值器路径）',
@@ -303,7 +299,7 @@ const BENCHMARK_INJECTION_POINTS: readonly InjectionPoint<BenchmarkMetrics>[] = 
         strategyP2: balancedStrategy,
       });
     },
-    observe: (m) => [m.guiYuanCount, m.p1Wins, m.avgP1Score],
+    observe: (m) => [m.guiYuanCount, m.p1Wins, m.avgP1Hp],
   },
   {
     point: 'strategyP1',
@@ -323,7 +319,7 @@ const BENCHMARK_INJECTION_POINTS: readonly InjectionPoint<BenchmarkMetrics>[] = 
         strategyP2: balancedStrategy,
       });
     },
-    observe: (m) => [m.guiYuanCount, m.p1Wins, m.avgP1Score],
+    observe: (m) => [m.guiYuanCount, m.p1Wins, m.avgP1Hp],
   },
   {
     point: 'strategyP2',
@@ -343,11 +339,11 @@ const BENCHMARK_INJECTION_POINTS: readonly InjectionPoint<BenchmarkMetrics>[] = 
         strategyP2,
       });
     },
-    observe: (m) => [m.guiYuanCount, m.p2Wins, m.avgP2Score],
+    observe: (m) => [m.guiYuanCount, m.p2Wins, m.avgP2Hp],
   },
   {
     point: 'scoreConfig（批量转发）',
-    consumer: 'BenchmarkOptions → HeadlessMatch → ActionResolver → 平均分',
+    consumer: 'BenchmarkOptions → HeadlessMatch → ActionResolver → AI 动作轨迹',
     terminalOnly: false,
     run: (perturbed, connected) => {
       const scoreConfig = connected
@@ -360,11 +356,11 @@ const BENCHMARK_INJECTION_POINTS: readonly InjectionPoint<BenchmarkMetrics>[] = 
         baseSeed: 10000,
         maxRounds: MAX_ROUNDS,
         scoreConfig,
-        strategyP1: balancedStrategy,
-        strategyP2: balancedStrategy,
+        strategyP1: BALANCED_WEIGHTS,
+        strategyP2: BALANCED_WEIGHTS,
       });
     },
-    observe: (m) => [m.avgP1Score, m.avgP2Score],
+    observe: (m) => [m.guiYuanCount, m.avgRounds],
   },
   {
     point: 'scoreConfig（批量 AI 估值器路径）',
@@ -407,19 +403,15 @@ describeInjectionTable(
 // ---------------------------------------------------------------------------
 
 describe('HeadlessMatch 构造函数实例级注入', () => {
-  it('scoreCalculator 注入改变终局分数', () => {
-    const normal = new HeadlessMatch().run(balancedStrategy, balancedStrategy, {
+  it('scoreCalculator 注入经 scoreDelta 改变 AI 动作轨迹', () => {
+    const normal = new HeadlessMatch().run(BALANCED_WEIGHTS, BALANCED_WEIGHTS, {
       seed: SEED,
       maxRounds: MAX_ROUNDS,
     });
     const zero = new HeadlessMatch({
       scoreCalculator: new ScoreCalculator(ZERO_POINTS_CONFIG),
-    }).run(balancedStrategy, balancedStrategy, { seed: SEED, maxRounds: MAX_ROUNDS });
-    expect([zero.finalP1Score, zero.finalP2Score]).not.toEqual([
-      normal.finalP1Score,
-      normal.finalP2Score,
-    ]);
-    expect(zero.finalP1Score).toBe(0);
+    }).run(BALANCED_WEIGHTS, BALANCED_WEIGHTS, { seed: SEED, maxRounds: MAX_ROUNDS });
+    expect(zero.record.actions).not.toEqual(normal.record.actions);
   });
 
   it('resolver 注入优先于 scoreCalculator', () => {
@@ -427,21 +419,32 @@ describe('HeadlessMatch 构造函数实例级注入', () => {
       resolver: new ActionResolver(new ScoreCalculator(ZERO_POINTS_CONFIG)),
       scoreCalculator: new ScoreCalculator(POINTS_CONFIG),
     });
-    const result = match.run(balancedStrategy, balancedStrategy, {
+    const result = match.run(BALANCED_WEIGHTS, BALANCED_WEIGHTS, {
       seed: SEED,
       maxRounds: MAX_ROUNDS,
     });
-    expect(result.finalP1Score).toBe(0);
+    const zeroOnly = new HeadlessMatch({
+      scoreCalculator: new ScoreCalculator(ZERO_POINTS_CONFIG),
+    }).run(BALANCED_WEIGHTS, BALANCED_WEIGHTS, { seed: SEED, maxRounds: MAX_ROUNDS });
+    // 解析器负责实际状态推进；权重模板策略仍按构造实例的 scoreConfig 估值。
+    // 若 scoreCalculator 覆盖了 resolver，两局状态推进会同为 POINTS 口径，动作轨迹随之相同；
+    // 实测动作轨迹不同，说明实际状态推进由 resolver（ZERO 口径）驱动，scoreCalculator 只供 AI 估值。
+    expect(result.record.actions).not.toEqual(zeroOnly.record.actions);
+    expect(result.record.actions.length).toBeGreaterThan(0);
   });
 
   it('单局级 scoreConfig 覆盖实例级注入', () => {
     const match = new HeadlessMatch({ scoreCalculator: new ScoreCalculator(ZERO_POINTS_CONFIG) });
-    const result = match.run(balancedStrategy, balancedStrategy, {
+    const result = match.run(BALANCED_WEIGHTS, BALANCED_WEIGHTS, {
       seed: SEED,
       maxRounds: MAX_ROUNDS,
       scoreConfig: POINTS_CONFIG,
     });
-    expect(result.finalP1Score).toBeGreaterThan(0);
+    const normal = new HeadlessMatch().run(BALANCED_WEIGHTS, BALANCED_WEIGHTS, {
+      seed: SEED,
+      maxRounds: MAX_ROUNDS,
+    });
+    expect(result.record.actions).toEqual(normal.record.actions);
   });
 });
 
@@ -492,7 +495,7 @@ describe('注入同时覆盖游戏内回合管理与无头推演两个入口', (
     expect(heavyResult.record.actions).not.toEqual(defaultResult.record.actions);
   });
 
-  it('游戏内入口 TurnManager：注入的 resolver 决定计分结算', () => {
+  it('游戏内入口 TurnManager：注入的 resolver 决定 scoreDelta 结算', () => {
     const zero = new TurnManager({
       prng: createPRNG(777),
       resolver: new ActionResolver(new ScoreCalculator(ZERO_POINTS_CONFIG)),
@@ -504,15 +507,12 @@ describe('注入同时覆盖游戏内回合管理与无头推演两个入口', (
     normal.startTurn();
     const normalResult = normal.executeAction(normal.getAvailableActions()[0]);
 
-    // 同一动作：默认计分结算 > 0，零计分结算 = 0
-    expect(normalResult.nextState.players.P1.score).toBeGreaterThan(0);
-    expect(zeroResult.nextState.players.P1.score).toBe(0);
+    // 同一动作：默认估值结算 > 0，零估值结算 = 0
+    expect(normalResult.scoreDelta).toBeGreaterThan(0);
+    expect(zeroResult.scoreDelta).toBe(0);
   });
 
   it('游戏内入口 GameScene：rules 绑定到 AI 估值器（受控盘面）', () => {
-    // 受控盘面：P2 木归一 (1,1)，火阳道损；P1 土 (1,1)。固定抽 甲木（阳）。
-    // 双级强化后默认计分下 AI 选 BURST（消耗木阴 1->0）；
-    // 关闭计分轴后改选 ATK（保留木阴）。与 headless-config-injection.test.ts 的用例同源。
     const fixedPrng: PRNG = {
       next: () => 0,
       nextInt: (min) => min,
@@ -531,14 +531,14 @@ describe('注入同时覆盖游戏内回合管理与无头推演两个入口', (
             board: {
               ...base.players.P2.board,
               [WuXing.WOOD]: { yin: 1, yang: 1 },
-              [WuXing.FIRE]: { yin: 0, yang: -1 },
+              [WuXing.FIRE]: { yin: 1, yang: 2 },
             },
           },
           P1: {
             ...base.players.P1,
             board: {
               ...base.players.P1.board,
-              [WuXing.EARTH]: { yin: 1, yang: 1 },
+              [WuXing.EARTH]: { yin: 1, yang: 0 },
             },
           },
         },
@@ -576,84 +576,14 @@ describe('注入同时覆盖游戏内回合管理与无头推演两个入口', (
  *
  * | scoreConfig 子项      | 终局结算读取 | AI 估值读取 | 结论                     |
  * |----------------------|--------------|-------------|--------------------------|
- * | ACTION / STATE_CHANGE | 是           | 是（scoreDelta） | 活旋钮              |
- * | GUI_YI_MILESTONE     | 是           | 是（scoreDelta） | 活旋钮              |
- * | DAMAGE_PENALTY       | 是（仅 MAX_ROUNDS 终局） | 否 | 仅终局判定，AI 不可见 |
+ * | ACTION / STATE_CHANGE | 否（只回 scoreDelta） | 是 | 活估值旋钮 |
+ * | GUI_YI_MILESTONE     | 否（只回 scoreDelta） | 是 | 活估值旋钮 |
  *
- * RARITY_MULTIPLIER / NO_RARITY_ACTIONS 死旋钮及其测试已由 dead-scoring-code-removal 工单删除。
+ * 取消分数后，这些配置不再参与终局判定。
  */
 
-describe('scoreConfig 子项普查（转交 Ticket 05：死旋钮清单）', () => {
-  /** 受控盘面：round=1 / maxRounds=1 / P2 行动 → PASS 触发 MAX_ROUNDS 终局结算。双方均有残留道损。 */
-  function maxRoundsStateWithDamage(): GameState {
-    const base = createInitialGameState(1);
-    return {
-      ...base,
-      round: 1,
-      maxRounds: 1,
-      currentPlayer: 'P2',
-      players: {
-        P1: {
-          ...base.players.P1,
-          board: { ...base.players.P1.board, [WuXing.WOOD]: { yin: -1, yang: 0 } },
-        },
-        P2: {
-          ...base.players.P2,
-          board: {
-            ...base.players.P2.board,
-            [WuXing.FIRE]: { yin: -1, yang: 0 },
-            [WuXing.METAL]: { yin: -1, yang: -1 },
-          },
-        },
-      },
-    };
-  }
-
-  const passAction: ActionPayload = {
-    actionType: ActionType.PASS,
-    player: 'P2',
-    element: WuXing.WOOD,
-    polarity: Polarity.YANG,
-  };
+describe('scoreConfig 子项普查：估值旋钮仍接入 AI', () => {
   const tianGan = TIAN_GAN_LIST[0];
-
-  it('DAMAGE_PENALTY：改变终局分数（终局判定可见）', () => {
-    const state = maxRoundsStateWithDamage();
-    const zero = new ActionResolver(
-      new ScoreCalculator({ ...POINTS_CONFIG, DAMAGE_PENALTY: 0 }),
-    ).resolve(state, passAction);
-    const fifty = new ActionResolver(
-      new ScoreCalculator({ ...POINTS_CONFIG, DAMAGE_PENALTY: 50 }),
-    ).resolve(state, passAction);
-
-    expect(zero.nextState.endReason).toBe('MAX_ROUNDS');
-    expect([zero.nextState.players.P1.score, zero.nextState.players.P2.score]).not.toEqual([
-      fifty.nextState.players.P1.score,
-      fifty.nextState.players.P2.score,
-    ]);
-  });
-
-  it('DAMAGE_PENALTY：AI 估值不可见（scoreDelta 不含终局惩罚）', () => {
-    const state = maxRoundsStateWithDamage();
-    const zero = new ActionResolver(
-      new ScoreCalculator({ ...POINTS_CONFIG, DAMAGE_PENALTY: 0 }),
-    ).resolve(state, passAction);
-    const fifty = new ActionResolver(
-      new ScoreCalculator({ ...POINTS_CONFIG, DAMAGE_PENALTY: 50 }),
-    ).resolve(state, passAction);
-
-    // scoreDelta 是 ActionEvaluator 唯一读取的计分量；终局惩罚不计入其中
-    expect(zero.scoreDelta).toBe(fifty.scoreDelta);
-
-    const evalZero = new ActionEvaluator(
-      new ActionResolver(new ScoreCalculator({ ...POINTS_CONFIG, DAMAGE_PENALTY: 0 })),
-    ).evaluate(state, tianGan, passAction);
-    const evalFifty = new ActionEvaluator(
-      new ActionResolver(new ScoreCalculator({ ...POINTS_CONFIG, DAMAGE_PENALTY: 50 })),
-    ).evaluate(state, tianGan, passAction);
-    expect(evalZero.score).toBe(evalFifty.score);
-  });
-
   it('GUI_YI_MILESTONE：AI 估值可见（经 scoreDelta）', () => {
     const base = createInitialGameState(MAX_ROUNDS);
     const state: GameState = {

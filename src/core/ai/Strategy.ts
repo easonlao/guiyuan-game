@@ -11,17 +11,25 @@ import { ActionEvaluator, DEFAULT_STRATEGY_WEIGHTS } from './ActionEvaluator.js'
 import { ActionScore, DecisionStrategy, StrategyWeights } from './types.js';
 
 /**
- * 平衡策略权重 (对齐 GDD：自保 > 归一 > 攻击)
+ * 平衡策略权重 (对齐 GDD：归一 > 攻击)
+ *
+ * `hpDamage` = 每打掉 1 点血的价值。取 600 的依据（2026-12-09 实测，500 局启发式 AI 平衡自对弈、
+ * `baseSeed` 10000，只改这一个权重）：
+ *   120  → 归元 97.6% / 血胜  2.4% / 先手胜率 45.2% / 平均 13.45 回合（AI 几乎不攻击）
+ *   320  → 归元 82.0% / 血胜 18.0% / 先手胜率 43.4% / 平均 14.42 回合
+ *   600  → 归元 54.4% / 血胜 45.6% / 先手胜率 47.2% / 平均 15.48 回合（两种胜利方式接近均衡，取此值）
+ *   1200 → 归元 42.6% / 血胜 57.4% / 先手胜率 48.2% / 平均 15.73 回合
+ * MCTS 推演的参照值是先手胜率 49.1% / 归元 48.1% / 血胜 51.9% / 平均 16.3 回合。
+ * 其余预设未单独实测，按「原 `causeDamage` 的相对比例」同比例换算。
  */
 export const BALANCED_WEIGHTS: StrategyWeights = {
-  repairDamage: 260,
   reachGuiYi: 240,
   lightVoid: 100,
   reachKangJi: 50,
   guiyuanProgress: 140,
   burstExtraTurn: 120,
   breakOpponentGuiYi: 100,
-  causeDamage: 60,
+  hpDamage: 600,
   suppressNode: 30,
   scoreDeltaWeight: 0.8,
   winReward: 10000,
@@ -32,14 +40,13 @@ export const BALANCED_WEIGHTS: StrategyWeights = {
  * 归元冲刺策略权重 (偏归元冲刺，全力点亮与达成归一)
  */
 export const RUSH_GUIYUAN_WEIGHTS: StrategyWeights = {
-  repairDamage: 60,
   reachGuiYi: 280,
   lightVoid: 120,
   reachKangJi: 70,
   guiyuanProgress: 180,
   burstExtraTurn: 110,
   breakOpponentGuiYi: 25,
-  causeDamage: 15,
+  hpDamage: 500,
   suppressNode: 10,
   scoreDeltaWeight: 0.8,
   winReward: 12000,
@@ -47,17 +54,16 @@ export const RUSH_GUIYUAN_WEIGHTS: StrategyWeights = {
 };
 
 /**
- * 激进压制策略权重 (偏压制克破，优先破坏敌方归一与制造道损)
+ * 激进压制策略权重 (偏压制克破，优先破坏敌方归一与打进血量)
  */
 export const AGGRESSIVE_WEIGHTS: StrategyWeights = {
-  repairDamage: 50,
   reachGuiYi: 40,
   lightVoid: 25,
   reachKangJi: 20,
   guiyuanProgress: 20,
   burstExtraTurn: 80,
   breakOpponentGuiYi: 220,
-  causeDamage: 160,
+  hpDamage: 1600,
   suppressNode: 90,
   scoreDeltaWeight: 0.8,
   winReward: 10000,
@@ -65,17 +71,16 @@ export const AGGRESSIVE_WEIGHTS: StrategyWeights = {
 };
 
 /**
- * 保守防御策略权重 (偏防御自保，极高优先级修复道损，稳固阵地)
+ * 保守防御策略权重 (偏防御自保，稳健建设，稳固阵地)
  */
 export const DEFENSIVE_WEIGHTS: StrategyWeights = {
-  repairDamage: 320,
   reachGuiYi: 110,
   lightVoid: 70,
   reachKangJi: 40,
   guiyuanProgress: 40,
   burstExtraTurn: 40,
   breakOpponentGuiYi: 50,
-  causeDamage: 30,
+  hpDamage: 500,
   suppressNode: 20,
   scoreDeltaWeight: 0.8,
   winReward: 10000,
@@ -87,14 +92,13 @@ export const DEFENSIVE_WEIGHTS: StrategyWeights = {
  * 压制类权重全部为 0、scoreDeltaWeight 为 0，确保计分不会把跨轴价值泄漏进决策。
  */
 export const PURE_RUSH_WEIGHTS: StrategyWeights = {
-  repairDamage: 120,
   reachGuiYi: 300,
   lightVoid: 120,
   reachKangJi: 60,
   guiyuanProgress: 200,
   burstExtraTurn: 120,
   breakOpponentGuiYi: 0,
-  causeDamage: 0,
+  hpDamage: 0,
   suppressNode: 0,
   scoreDeltaWeight: 0,
   winReward: 10000,
@@ -106,14 +110,13 @@ export const PURE_RUSH_WEIGHTS: StrategyWeights = {
  * 建设类权重全部为 0、scoreDeltaWeight 为 0，确保计分不会把跨轴价值泄漏进决策。
  */
 export const PURE_SUPPRESS_WEIGHTS: StrategyWeights = {
-  repairDamage: 0,
   reachGuiYi: 0,
   lightVoid: 0,
   reachKangJi: 0,
   guiyuanProgress: 0,
   burstExtraTurn: 0,
   breakOpponentGuiYi: 300,
-  causeDamage: 200,
+  hpDamage: 2000,
   suppressNode: 100,
   scoreDeltaWeight: 0,
   winReward: 0,

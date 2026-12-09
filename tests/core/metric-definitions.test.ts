@@ -40,14 +40,14 @@ describe('陷阱 A: 加持 2 -> 点亮 1 必须记为 1 次削弱', () => {
     expect(diff.constructionLevels).toBe(0);
   });
 
-  it('1 -> 0 与 0 -> -1 各记 1 次削弱', () => {
+  it('1 -> 0 各记 1 次削弱（两个节点同时被削）', () => {
     const prev = boardWith({
       [WuXing.WOOD]: { yin: 1, yang: 0 },
-      [WuXing.FIRE]: { yin: 0, yang: 0 },
+      [WuXing.FIRE]: { yin: 2, yang: 0 },
     });
     const next = boardWith({
       [WuXing.WOOD]: { yin: 0, yang: 0 },
-      [WuXing.FIRE]: { yin: -1, yang: 0 },
+      [WuXing.FIRE]: { yin: 1, yang: 0 },
     });
 
     const diff = measureBoardDiff(prev, next);
@@ -166,21 +166,21 @@ describe('陷阱 B: 占优结论必须附带跨策略对拼矩阵', () => {
   });
 });
 
-describe('陷阱 C: 流局率必须与先后手胜率成对输出', () => {
-  it('单独输出流局率被拒绝', () => {
+describe('陷阱 C: 兜底结算率必须与先后手胜率成对输出', () => {
+  it('单独输出兜底结算率被拒绝', () => {
     expect(() => formatDrawRateWithWinRates({ drawRate: 0.5 })).toThrow(/先后手胜率/);
     expect(() => formatDrawRateWithWinRates({ drawRate: 0.5, p1WinRate: 0.5 })).toThrow(
       /先后手胜率/,
     );
   });
 
-  it('成对输出时同时给出流局率与先后手胜率', () => {
+  it('成对输出时同时给出兜底结算率与先后手胜率', () => {
     const output = formatDrawRateWithWinRates({
       drawRate: 0.5,
       p1WinRate: 0.48,
       p2WinRate: 0.02,
     });
-    expect(output).toContain('流局率');
+    expect(output).toContain('兜底');
     expect(output).toContain('先手胜率');
     expect(output).toContain('后手胜率');
   });
@@ -190,15 +190,15 @@ describe('指标口径模块由 MatchResult 派生', () => {
   it('盘面指标与终局盘面一致', () => {
     const result = new HeadlessMatch().run(balancedStrategy, balancedStrategy, {
       seed: 4242,
-      maxRounds: 30,
       shouldCollectStats: true,
     });
     const metrics = deriveMatchMetrics(result);
 
     expect(metrics.isGuiYuan).toBe(result.endReason === 'GUI_YUAN');
-    expect(metrics.isMaxRounds).toBe(result.endReason === 'MAX_ROUNDS');
+    expect(metrics.isHpZero).toBe(result.endReason === 'HP_ZERO');
+    expect(metrics.isRoundLimit).toBe(result.endReason === 'ROUND_LIMIT');
     expect(metrics.roundsPlayed).toBe(result.roundsPlayed);
-    expect(metrics.board.P1.residualDamage).toBeGreaterThanOrEqual(0);
+    expect(metrics.hp.P1).toBeGreaterThanOrEqual(0);
     expect(metrics.board.P1.unlightedSides).toBeGreaterThanOrEqual(0);
     expect(metrics.board.P1.unlightedSides).toBeLessThanOrEqual(10);
     expect(metrics.board.P1.guiYiNodes).toBeGreaterThanOrEqual(0);
@@ -216,12 +216,11 @@ describe('指标口径模块由 MatchResult 派生', () => {
     expect(metrics.constructionLevels).toBeNull();
   });
 
-  it('聚合守恒：流局率等于回合上限率，胜负与归元/流局划分守恒', () => {
+  it('聚合守恒：兜底结算率等于回合上限率，胜负与 归元/血胜/兜底 划分守恒', () => {
     const matches = [];
     for (let i = 0; i < 40; i++) {
       const result = new HeadlessMatch().run(balancedStrategy, balancedStrategy, {
         seed: 10000 + i,
-        maxRounds: 30,
         shouldCollectStats: true,
       });
       matches.push(deriveMatchMetrics(result));
@@ -230,8 +229,9 @@ describe('指标口径模块由 MatchResult 派生', () => {
 
     expect(game.totalMatches).toBe(40);
     expect(game.p1Wins + game.p2Wins + game.draws).toBe(40);
-    expect(game.guiYuanCount + game.maxRoundsCount).toBe(40);
+    expect(game.guiYuanCount + game.hpZeroCount + game.maxRoundsCount).toBe(40);
     expect(game.drawRate).toBe(game.maxRoundsRate);
+    expect(game.hpZeroRate).toBeCloseTo(game.hpZeroCount / 40, 10);
     expect(game.guiYuanRate).toBeCloseTo(game.guiYuanCount / 40, 10);
     expect(
       game.doubleGuiYuanCount + game.suddenDeathCount + game.catchupFailCount + game.p2DirectCount,
@@ -257,23 +257,15 @@ describe('盘面进度指标: 还差几次行动到五行归元', () => {
     [WuXing.WATER]: { yin: 1, yang: 0 },
   });
 
-  const tingPaiDamagedLastSide = boardWith({
-    [WuXing.WOOD]: { yin: 1, yang: 1 },
-    [WuXing.FIRE]: { yin: 1, yang: 1 },
-    [WuXing.EARTH]: { yin: 1, yang: 1 },
-    [WuXing.METAL]: { yin: 1, yang: 1 },
-    [WuXing.WATER]: { yin: 1, yang: -1 },
-  });
-
   function matchResultWithP1Board(board: BoardState): MatchResult {
     return {
       winner: null,
       endReason: null,
       roundsPlayed: 1,
-      finalP1Score: 0,
-      finalP2Score: 0,
+      finalP1Hp: 6,
+      finalP2Hp: 7,
       finalState: gameStateWith({ P1: board }),
-      record: { seed: 0, maxRounds: 30, actions: [] },
+      record: { seed: 0, maxRounds: 80, actions: [] },
     };
   }
 
@@ -281,27 +273,22 @@ describe('盘面进度指标: 还差几次行动到五行归元', () => {
     expect(countActionsToGuiYuan(boardWith())).toBe(10);
   });
 
-  it('虚空侧记 1 次、道损侧记 2 次行动', () => {
+  it('每个未点亮侧记 1 次行动（加持 2 的侧已点亮，不再多记）', () => {
     const board = boardWith({
       [WuXing.WOOD]: { yin: 1, yang: 1 },
       [WuXing.FIRE]: { yin: 1, yang: 1 },
       [WuXing.EARTH]: { yin: 1, yang: 1 },
-      [WuXing.METAL]: { yin: 1, yang: 1 },
-      [WuXing.WATER]: { yin: 0, yang: -1 },
+      [WuXing.METAL]: { yin: 2, yang: 2 },
+      [WuXing.WATER]: { yin: 0, yang: 0 },
     });
 
-    // 水阴虚空 1 次 + 水阳道损 2 次 = 3 次
-    expect(countActionsToGuiYuan(board)).toBe(3);
+    // 水的双侧都未点亮 = 2 次；金的双加持已点亮，不增加行动数。
+    expect(countActionsToGuiYuan(board)).toBe(2);
   });
 
   it('听牌临界态最后一侧为虚空时还差 1 次行动', () => {
     expect(isBoardTingPai(tingPaiVoidLastSide)).toBe(true);
     expect(countActionsToGuiYuan(tingPaiVoidLastSide)).toBe(1);
-  });
-
-  it('听牌临界态最后一侧为道损时还差 2 次行动（听牌不等于还差 1 次）', () => {
-    expect(isBoardTingPai(tingPaiDamagedLastSide)).toBe(true);
-    expect(countActionsToGuiYuan(tingPaiDamagedLastSide)).toBe(2);
   });
 
   it('五行归元完成时返回 0', () => {

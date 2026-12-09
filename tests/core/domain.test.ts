@@ -34,11 +34,12 @@ describe('Domain Model Contracts (GLOSSARY.md)', () => {
     expect(yi).toEqual({ name: '乙', element: WuXing.WOOD, polarity: Polarity.YIN });
   });
 
-  it('should adhere to node level limits: -1, 0, 1, 2', () => {
-    expect(NodeLevelEnum.DAMAGE).toBe(-1);
+  it('should adhere to node level limits: 0, 1, 2 (no damage level)', () => {
     expect(NodeLevelEnum.VOID).toBe(0);
     expect(NodeLevelEnum.LIT).toBe(1);
     expect(NodeLevelEnum.BLESSED).toBe(2);
+    // 道损档已取消：枚举里不再有 DAMAGE / -1
+    expect('DAMAGE' in NodeLevelEnum).toBe(false);
   });
 
   it('should invert polarity correctly with getOppositePolarity', () => {

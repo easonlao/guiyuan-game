@@ -13,27 +13,42 @@
  * 两个消费者不再各自与数字比较，而是调用本模块的 `checkGuardrailBand` 谓词。
  * `tests/core/guardrail-band-single-source.test.ts` 是防再漂移的守卫（行为层，不是源码文本 grep）。
  *
- * 锚点（唯一口径）：500 局平衡自对弈、`baseSeed` 10000、`maxRounds` 30
- *   → 归元率 **92.00%** / 先手胜率 **49.20%**（后手 50.80%，流局率 8.00%）。
- *   工单 05 平衡重调（化 30→160，burst-plus-two 后）后按实测重录；重调前
- *   （burst-plus-two 落地时）为 90.20% / 54.40%，再往前（工单 06）为 90.40% / 50.40%。
- *   出处见 `docs/adr/0011-balance-route-fix-rules.md`「采纳记录」、
- *   `docs/headless/candidate-search.md` §4.3 与 `docs/headless/burst-plus-two-balance.md`。
+ * 锚点（唯一口径，血量版）：2026-12-09 的 MCTS 推演，四个数如下——
+ *   先手胜率 **49.1%** / 归元率 **48.1%** / 血胜率 **51.9%** / 平均 **16.3** 回合。
+ *   （血胜率 = 血量归零终局的占比；归元率 + 血胜率 + 兜底结算率 ≈ 100%。）
+ *   旧带（归元率 89% ~ 95%、先手胜率 47% ~ 51%）的锚点是 30 回合计分版自对弈，
+ *   随分数系统一并作废；它所拦的回退（关闭攻击进度定价 → 归元率 75.80% / 先手胜率 58.60%）
+ *   属于计分版，不再适用。原报告已删，见 git 历史。
  *
- * 回退（本带存在的理由）：关闭生产「攻击进度定价」（`ATTACK_PROGRESS_SCALE: undefined`，
- * 即工单 06 采纳前的计分）后，同一口径实测
- *   → 归元率 **75.80%** / 先手胜率 **58.60%**（工单 05 重调后）。
- * 四个界都必须把这次回退挡在带外，否则「护栏带」只是装饰。
+ * 区间的定法：锚点来自 MCTS 推演，但本带的消费者（`ai-evaluator-benchmark-guardrails`
+ *   测试与候选验证 CLI）跑的是**启发式 AI 自对弈**，两者对手模型不同。因此各界的中心取
+ *   启发式 AI 的实测值（500 局平衡自对弈、`baseSeed` 10000、平衡策略 `hpDamage` 600）：
+ *     归元率 **54.40%** / 血胜率 **45.60%** / 先手胜率 **47.20%** / 平均 **15.48** 回合，
+ *   两侧各留约 5 个百分点（回合数 ±6）的容差。这组实测与 MCTS 推演的四个数同一量级
+ *   （先手胜率 49.1% / 归元率 48.1% / 血胜率 51.9% / 平均 16.3 回合）。
+ *
+ * 各界要拦的回退（血量版）：
+ *   - 归元率过高 = AI 不攻击（`hpDamage` 120 时实测 97.6%）；
+ *   - 归元率过低 = AI 不建设、只打人；
+ *   - 先手胜率偏离 = 先后手失衡；
+ *   - 平均回合过长/过短 = 对局节奏异常。
  */
 
-/** 护栏：归元率下界。锚点 92.00% − 3.0pp；要拦住的回退是 75.80%（0.758 < 0.89）。 */
-export const GUARDRAIL_GUIYUAN_MIN = 0.89;
-/** 护栏：归元率上界。锚点 92.00% + 3.0pp；仍拒绝 ADR 0010 的极端候选（attack-zero ≈99.9%）。 */
-export const GUARDRAIL_GUIYUAN_MAX = 0.95;
-/** 护栏：先手胜率下界。锚点 49.20% − 2.2pp（噪声下界）。 */
-export const GUARDRAIL_P1_WIN_MIN = 0.47;
-/** 护栏：先手胜率上界。锚点 49.20% + 1.8pp；要拦住的回退是 58.60%（0.586 > 0.51）。 */
-export const GUARDRAIL_P1_WIN_MAX = 0.51;
+/** 护栏：归元率下界。启发式 AI 实测 54.40% − 5.0pp；低于它说明 AI 不建设、只打人。 */
+export const GUARDRAIL_GUIYUAN_MIN = 0.49;
+/**
+ * 护栏：归元率上界。启发式 AI 实测 54.40% + 8.0pp（上侧留得更宽，因为建设型策略本身合法）。
+ * 要拦住的回退是「AI 不攻击」：`hpDamage` 取 120 时实测 97.6%。
+ */
+export const GUARDRAIL_GUIYUAN_MAX = 0.62;
+/** 护栏：先手胜率下界。启发式 AI 实测 47.20% − 5.0pp。 */
+export const GUARDRAIL_P1_WIN_MIN = 0.42;
+/** 护栏：先手胜率上界。启发式 AI 实测 47.20% + 5.0pp。 */
+export const GUARDRAIL_P1_WIN_MAX = 0.52;
+/** 护栏：平均大回合数下界。实测 15.48 − 6。 */
+export const GUARDRAIL_AVG_ROUNDS_MIN = 9.5;
+/** 护栏：平均大回合数上界。实测 15.48 + 6。 */
+export const GUARDRAIL_AVG_ROUNDS_MAX = 21.5;
 /** 护栏：500 局堆内存增量上界（MB）。工程护栏，非平衡护栏。 */
 export const GUARDRAIL_HEAP_MAX_MB = 15;
 
@@ -41,10 +56,11 @@ export const GUARDRAIL_HEAP_MAX_MB = 15;
 // 共享谓词：让「与带比较」只有一个实现
 // ---------------------------------------------------------------------------
 
-/** 谓词只需要这三个指标；`HeadlessBenchmark` 的指标对象结构上满足它。 */
+/** 谓词只需要这四个指标；`HeadlessBenchmark` 的指标对象结构上满足它。 */
 export interface GuardrailMetrics {
   readonly guiYuanRate: number;
   readonly p1WinRate: number;
+  readonly avgRounds: number;
   readonly heapUsedDeltaMB: number;
 }
 
@@ -54,6 +70,8 @@ export type GuardrailBound =
   | 'guiYuanRate.max'
   | 'p1WinRate.min'
   | 'p1WinRate.max'
+  | 'avgRounds.min'
+  | 'avgRounds.max'
   | 'heapUsedDeltaMB.max';
 
 /** 一条护栏违规：自述指标、被违反的界、界值与实际值。 */
@@ -109,6 +127,24 @@ export function checkGuardrailBand(metrics: GuardrailMetrics): GuardrailViolatio
       boundValue: GUARDRAIL_P1_WIN_MAX,
       actual: metrics.p1WinRate,
       message: `先手胜率 ${metrics.p1WinRate} 高于上界 ${GUARDRAIL_P1_WIN_MAX}`,
+    });
+  }
+  if (metrics.avgRounds < GUARDRAIL_AVG_ROUNDS_MIN) {
+    violations.push({
+      metric: 'avgRounds',
+      bound: 'avgRounds.min',
+      boundValue: GUARDRAIL_AVG_ROUNDS_MIN,
+      actual: metrics.avgRounds,
+      message: `平均回合数 ${metrics.avgRounds} 低于下界 ${GUARDRAIL_AVG_ROUNDS_MIN}`,
+    });
+  }
+  if (metrics.avgRounds > GUARDRAIL_AVG_ROUNDS_MAX) {
+    violations.push({
+      metric: 'avgRounds',
+      bound: 'avgRounds.max',
+      boundValue: GUARDRAIL_AVG_ROUNDS_MAX,
+      actual: metrics.avgRounds,
+      message: `平均回合数 ${metrics.avgRounds} 高于上界 ${GUARDRAIL_AVG_ROUNDS_MAX}`,
     });
   }
   if (metrics.heapUsedDeltaMB >= GUARDRAIL_HEAP_MAX_MB) {
