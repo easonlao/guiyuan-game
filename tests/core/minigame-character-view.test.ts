@@ -175,6 +175,24 @@ describe('CharacterView：双方角色卡投影', () => {
     expect(view.isExtraTurn).toBe(false);
   });
 
+  it('顶部血条胶囊以「当前/上限」文本显示血量：先手 6、后手 7 上限可见', () => {
+    const view = makeView();
+    const initial = createInitialGameState();
+    view.update(
+      stateWith({
+        players: {
+          P1: { hp: 6, board: initial.players.P1.board },
+          P2: { hp: 4, board: initial.players.P2.board },
+        },
+      }),
+    );
+    const ctx = new RecordingContext();
+    view.render(ctx.asContext());
+    // 双方上限写进胶囊文本，玩家一眼看到 6/6 与 4/7（不再只显示裸血量）。
+    expect(ctx.texts.some((entry) => entry.text === '你 6/6')).toBe(true);
+    expect(ctx.texts.some((entry) => entry.text === '天道 4/7')).toBe(true);
+  });
+
   it('连动回合标记由投影选项给出，且不改变当前行动方', () => {
     const view = makeView();
     view.update(stateWith({ round: 3, currentPlayer: 'P1' }), { isExtraTurn: true });
@@ -283,9 +301,9 @@ describe('CharacterView：双方角色卡投影', () => {
     const pillTexts = ctx.texts.filter(
       (line) => line.y >= leftPill.y && line.y <= leftPill.y + leftPill.h,
     );
-    // 分数系统已取消：胶囊显示血量数字与归元进度，不再出现「分」。
-    expect(pillTexts.some((line) => line.text === '你 6')).toBe(true);
-    expect(pillTexts.some((line) => line.text === '天道 7')).toBe(true);
+    // 分数系统已取消：胶囊以「当前/上限」文本显示血量与归元进度，不再出现「分」。
+    expect(pillTexts.some((line) => line.text === '你 6/6')).toBe(true);
+    expect(pillTexts.some((line) => line.text === '天道 7/7')).toBe(true);
     expect(pillTexts.some((line) => line.text.includes('分'))).toBe(false);
     expect(pillTexts.filter((line) => line.text === '归元 0/5')).toHaveLength(2);
 
@@ -456,9 +474,9 @@ describe('CharacterView：双方角色卡投影', () => {
     // 顶部 88×112 小头像框与全宽大黑框均已取消，仅保留左右紧凑微光胶囊。
     expect(ctx.rects.filter((rect) => rect.w <= 120 && rect.h >= 80)).toHaveLength(0);
     expect(ctx.rects.every((rect) => rect.w < 140)).toBe(true);
-    // 顶部左右胶囊分别展示双方血量与归元进度。
-    expect(ctx.texts.some((t) => t.text === '你 3')).toBe(true);
-    expect(ctx.texts.some((t) => t.text === '天道 5')).toBe(true);
+    // 顶部左右胶囊分别以「当前/上限」文本展示双方血量与归元进度。
+    expect(ctx.texts.some((t) => t.text === '你 3/6')).toBe(true);
+    expect(ctx.texts.some((t) => t.text === '天道 5/7')).toBe(true);
     expect(ctx.texts.filter((t) => t.text === '归元 0/5')).toHaveLength(2);
 
     // 双方放大立绘位于左下 P1 与右上 P2 阵心对峙，高度明显放大。

@@ -668,7 +668,7 @@ export class CharacterView extends Container {
     ctx.textAlign = 'left';
     ctx.font = `bold 12px ${THEME.font}`;
     ctx.fillStyle = THEME.gold;
-    ctx.fillText(`你 ${this._hp.P1}`, p1X + HP_BAR_PADDING, topY + 13);
+    ctx.fillText(`你 ${this._hp.P1}/${this._maxHp.P1}`, p1X + HP_BAR_PADDING, topY + 13);
     ctx.font = `11px ${THEME.font}`;
     ctx.textAlign = 'right';
     ctx.fillStyle = P1_COLOR;
@@ -696,7 +696,7 @@ export class CharacterView extends Container {
     ctx.textAlign = 'left';
     ctx.font = `bold 12px ${THEME.font}`;
     ctx.fillStyle = P2_COLOR;
-    ctx.fillText(`天道 ${this._hp.P2}`, p2X + HP_BAR_PADDING, topY + 13);
+    ctx.fillText(`天道 ${this._hp.P2}/${this._maxHp.P2}`, p2X + HP_BAR_PADDING, topY + 13);
     ctx.font = `11px ${THEME.font}`;
     ctx.textAlign = 'right';
     ctx.fillStyle = MUTED_COLOR;
