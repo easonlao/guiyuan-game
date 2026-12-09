@@ -11,17 +11,16 @@ import { ActionEvaluator, DEFAULT_STRATEGY_WEIGHTS } from './ActionEvaluator.js'
 import { ActionScore, DecisionStrategy, StrategyWeights } from './types.js';
 
 /**
- * 平衡策略权重 (对齐 GDD：自保 > 归一 > 攻击)
+ * 平衡策略权重 (对齐 GDD：归一 > 攻击)
  */
 export const BALANCED_WEIGHTS: StrategyWeights = {
-  repairDamage: 260,
   reachGuiYi: 240,
   lightVoid: 100,
   reachKangJi: 50,
   guiyuanProgress: 140,
   burstExtraTurn: 120,
   breakOpponentGuiYi: 100,
-  causeDamage: 60,
+  hpDamage: 120,
   suppressNode: 30,
   scoreDeltaWeight: 0.8,
   winReward: 10000,
@@ -32,14 +31,13 @@ export const BALANCED_WEIGHTS: StrategyWeights = {
  * 归元冲刺策略权重 (偏归元冲刺，全力点亮与达成归一)
  */
 export const RUSH_GUIYUAN_WEIGHTS: StrategyWeights = {
-  repairDamage: 60,
   reachGuiYi: 280,
   lightVoid: 120,
   reachKangJi: 70,
   guiyuanProgress: 180,
   burstExtraTurn: 110,
   breakOpponentGuiYi: 25,
-  causeDamage: 15,
+  hpDamage: 100,
   suppressNode: 10,
   scoreDeltaWeight: 0.8,
   winReward: 12000,
@@ -47,17 +45,16 @@ export const RUSH_GUIYUAN_WEIGHTS: StrategyWeights = {
 };
 
 /**
- * 激进压制策略权重 (偏压制克破，优先破坏敌方归一与制造道损)
+ * 激进压制策略权重 (偏压制克破，优先破坏敌方归一与打进血量)
  */
 export const AGGRESSIVE_WEIGHTS: StrategyWeights = {
-  repairDamage: 50,
   reachGuiYi: 40,
   lightVoid: 25,
   reachKangJi: 20,
   guiyuanProgress: 20,
   burstExtraTurn: 80,
   breakOpponentGuiYi: 220,
-  causeDamage: 160,
+  hpDamage: 320,
   suppressNode: 90,
   scoreDeltaWeight: 0.8,
   winReward: 10000,
@@ -65,17 +62,16 @@ export const AGGRESSIVE_WEIGHTS: StrategyWeights = {
 };
 
 /**
- * 保守防御策略权重 (偏防御自保，极高优先级修复道损，稳固阵地)
+ * 保守防御策略权重 (偏防御自保，稳健建设，稳固阵地)
  */
 export const DEFENSIVE_WEIGHTS: StrategyWeights = {
-  repairDamage: 320,
   reachGuiYi: 110,
   lightVoid: 70,
   reachKangJi: 40,
   guiyuanProgress: 40,
   burstExtraTurn: 40,
   breakOpponentGuiYi: 50,
-  causeDamage: 30,
+  hpDamage: 100,
   suppressNode: 20,
   scoreDeltaWeight: 0.8,
   winReward: 10000,
@@ -87,14 +83,13 @@ export const DEFENSIVE_WEIGHTS: StrategyWeights = {
  * 压制类权重全部为 0、scoreDeltaWeight 为 0，确保计分不会把跨轴价值泄漏进决策。
  */
 export const PURE_RUSH_WEIGHTS: StrategyWeights = {
-  repairDamage: 120,
   reachGuiYi: 300,
   lightVoid: 120,
   reachKangJi: 60,
   guiyuanProgress: 200,
   burstExtraTurn: 120,
   breakOpponentGuiYi: 0,
-  causeDamage: 0,
+  hpDamage: 0,
   suppressNode: 0,
   scoreDeltaWeight: 0,
   winReward: 10000,
@@ -106,14 +101,13 @@ export const PURE_RUSH_WEIGHTS: StrategyWeights = {
  * 建设类权重全部为 0、scoreDeltaWeight 为 0，确保计分不会把跨轴价值泄漏进决策。
  */
 export const PURE_SUPPRESS_WEIGHTS: StrategyWeights = {
-  repairDamage: 0,
   reachGuiYi: 0,
   lightVoid: 0,
   reachKangJi: 0,
   guiyuanProgress: 0,
   burstExtraTurn: 0,
   breakOpponentGuiYi: 300,
-  causeDamage: 200,
+  hpDamage: 400,
   suppressNode: 100,
   scoreDeltaWeight: 0,
   winReward: 0,

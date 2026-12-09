@@ -11,13 +11,13 @@ import type { RuleSwitches } from '../logic/ActionCandidates.js';
 import { isBoardGuiYuan, isNodeGuiYi, isNodeKangJi } from '../logic/State.js';
 
 export const DEFAULT_STRATEGY_WEIGHTS: StrategyWeights = {
-  repairDamage: 120,
-  reachGuiYi: 90,
   lightVoid: 40,
+  reachGuiYi: 90,
   reachKangJi: 30,
   guiyuanProgress: 35,
   breakOpponentGuiYi: 80,
-  causeDamage: 60,
+  /** 每打中对手 1 点血的价值（高于一次点亮，使 AI 既会进攻也会补防）。 */
+  hpDamage: 150,
   suppressNode: 30,
   burstExtraTurn: 70,
   scoreDeltaWeight: 1,
@@ -50,7 +50,7 @@ export class ActionEvaluator {
         action,
         score: -999999,
         breakdown: {
-          repairScore: 0,
+          hpScore: 0,
           unityScore: 0,
           suppressionScore: 0,
           burstScore: 0,
@@ -71,15 +71,13 @@ export class ActionEvaluator {
 
     const elements = Object.values(WuXing);
 
-    // 1. 自保 / 修复 (-1 -> 0 / 1)
-    let repairScore = 0;
-    for (const el of elements) {
-      if (prevActive[el].yin === -1 && nextActive[el].yin > -1) {
-        repairScore += weights.repairDamage;
-      }
-      if (prevActive[el].yang === -1 && nextActive[el].yang > -1) {
-        repairScore += weights.repairDamage;
-      }
+    // 1. 打进血量：本招实际打掉对手多少血（被阴侧挡下记 0）。
+    //    这是血量版里攻击的主要价值来源；防守（保持阴侧 ≥ 1）不直接计分，
+    //    由「对手下一招能打中我」的风险通过盘面项间接体现。
+    let hpScore = result.damageDealt * weights.hpDamage;
+    // 击杀（把对手血量打到 0）按终局胜处理
+    if (result.nextState.isGameOver && result.nextState.winner === activePlayerId) {
+      hpScore += weights.winReward ?? 500;
     }
 
     // 2. 归元推进
@@ -148,14 +146,6 @@ export class ActionEvaluator {
         suppressionScore += weights.breakOpponentGuiYi;
       }
 
-      // 造成对方道损 (从 >= 0 降至 -1)
-      if (prevOpNode.yin >= 0 && nextOpNode.yin === -1) {
-        suppressionScore += weights.causeDamage;
-      }
-      if (prevOpNode.yang >= 0 && nextOpNode.yang === -1) {
-        suppressionScore += weights.causeDamage;
-      }
-
       // 普通降级压制 (2 -> 1, 1 -> 0, 等)
       if (nextOpNode.yin < prevOpNode.yin) {
         const diff = prevOpNode.yin - nextOpNode.yin;
@@ -182,13 +172,13 @@ export class ActionEvaluator {
     const biasScore = weights.baseActionBias?.[action.actionType] ?? 0;
 
     const totalScore =
-      repairScore + unityScore + suppressionScore + burstScore + scoreDeltaPoints + biasScore;
+      hpScore + unityScore + suppressionScore + burstScore + scoreDeltaPoints + biasScore;
 
     return {
       action,
       score: totalScore,
       breakdown: {
-        repairScore,
+        hpScore,
         unityScore,
         suppressionScore,
         burstScore,
