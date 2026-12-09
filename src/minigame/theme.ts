@@ -23,7 +23,24 @@ export const THEME = {
   font: '"PingFang SC", "Microsoft YaHei", sans-serif',
 } as const;
 
-/** Bevelled lacquer panel; relies only on the Canvas APIs supported by WeChat. */
+function traceRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+): void {
+  const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, width, height, r);
+  } else {
+    ctx.rect(x, y, width, height);
+  }
+}
+
+/** Rounded dark-ink panel with soft inner highlight; relies only on Canvas APIs supported by WeChat. */
 export function drawPanel(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -32,69 +49,129 @@ export function drawPanel(
   height: number,
   accent: string = THEME.edge,
   fill: string = THEME.panel,
+  radius = 11,
 ): void {
-  ctx.fillStyle = fill;
-  ctx.fillRect(x, y, width, height);
+  const translucentFill =
+    fill === THEME.panel
+      ? 'rgba(14, 38, 45, 0.78)'
+      : fill === THEME.deep
+        ? 'rgba(10, 28, 36, 0.76)'
+        : fill === THEME.panelRaised
+          ? 'rgba(22, 54, 60, 0.84)'
+          : fill;
+  ctx.fillStyle = translucentFill;
+  traceRoundedRect(ctx, x, y, width, height, radius);
+  ctx.fill();
+
   ctx.strokeStyle = accent;
   ctx.lineWidth = 1;
-  ctx.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
-  ctx.strokeStyle = 'rgba(244,234,210,0.10)';
-  ctx.strokeRect(x + 4.5, y + 4.5, width - 9, height - 9);
-  ctx.fillStyle = accent;
-  for (const cornerX of [x, x + width - 7]) {
-    for (const cornerY of [y, y + height - 2]) {
-      ctx.fillRect(cornerX, cornerY, 7, 2);
-    }
+  traceRoundedRect(
+    ctx,
+    x + 0.5,
+    y + 0.5,
+    Math.max(0, width - 1),
+    Math.max(0, height - 1),
+    Math.max(0, radius - 0.5),
+  );
+  ctx.stroke();
+
+  if (width > 6 && height > 6) {
+    ctx.strokeStyle = 'rgba(216, 184, 118, 0.16)';
+    ctx.lineWidth = 1;
+    traceRoundedRect(ctx, x + 1.5, y + 1.5, width - 3, height - 3, Math.max(0, radius - 1.5));
+    ctx.stroke();
   }
 }
 
-/** Deterministic layered mountains and cloud ribbons; fixed work per frame, no random state. */
+/** Deep-space xianxia night sky gradient, subtle upper stardust, soft distant silhouettes and mist. */
 export function drawLandscape(ctx: CanvasRenderingContext2D, width: number, height: number): void {
-  ctx.fillStyle = THEME.ink;
+  if (typeof ctx.createLinearGradient === 'function') {
+    const sky = ctx.createLinearGradient(0, 0, 0, height);
+    sky.addColorStop(0, '#090e1a');
+    sky.addColorStop(0.55, '#111b2e');
+    sky.addColorStop(1, '#161420');
+    ctx.fillStyle = sky;
+  } else {
+    ctx.fillStyle = '#090e1a';
+  }
   ctx.fillRect(0, 0, width, height);
+
   const span = Math.min(width, height);
-  const glow = ctx.createRadialGradient(
-    width * 0.5,
-    height * 0.48,
-    8,
-    width * 0.5,
-    height * 0.48,
-    span * 0.75,
-  );
-  glow.addColorStop(0, '#1d4448');
-  glow.addColorStop(0.65, '#102e35');
-  glow.addColorStop(1, THEME.ink);
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, width, height);
+  if (typeof ctx.createRadialGradient === 'function') {
+    const nebula = ctx.createRadialGradient(
+      width * 0.56,
+      height * 0.34,
+      8,
+      width * 0.56,
+      height * 0.34,
+      span * 0.85,
+    );
+    nebula.addColorStop(0, 'rgba(38, 62, 104, 0.2)');
+    nebula.addColorStop(0.55, 'rgba(20, 32, 58, 0.08)');
+    nebula.addColorStop(1, 'rgba(9, 14, 26, 0)');
+    ctx.fillStyle = nebula;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  // Faint deterministic stardust concentrated in the upper sky (around P2).
+  const upperLimit = Math.max(1, Math.round(height * 0.56));
+  for (let index = 0; index < 44; index += 1) {
+    const sx = (index * 97 + 29) % Math.max(1, width);
+    const sy = (index * 131 + 19) % upperLimit;
+    const heightFade = 1 - sy / upperLimit;
+    const alpha = (0.08 + (index % 5) * 0.045) * (0.45 + 0.55 * heightFade);
+    const size = index % 9 === 0 ? 1.6 : 1;
+    ctx.fillStyle =
+      index % 3 === 0
+        ? `rgba(205, 224, 255, ${alpha.toFixed(3)})`
+        : `rgba(244, 234, 210, ${alpha.toFixed(3)})`;
+    ctx.fillRect(sx, sy, size, size);
+  }
+
+  // Soft semi-transparent distant mountain silhouettes at the bottom (smooth curves, no jagged peaks).
+  const mountainColors = [
+    'rgba(18, 28, 50, 0.42)',
+    'rgba(13, 20, 38, 0.62)',
+    'rgba(9, 13, 25, 0.82)',
+  ];
+  const steps = 40;
   for (let layer = 0; layer < 3; layer += 1) {
-    const base = height * (0.72 + layer * 0.075);
+    const base = height * (0.76 + layer * 0.065);
+    const amp = span * (0.065 - layer * 0.014);
+    const points: { x: number; y: number }[] = [];
+    for (let step = 0; step <= steps; step += 1) {
+      const t = step / steps;
+      const x = width * t;
+      const wave =
+        Math.sin(t * Math.PI * (1.8 + layer * 0.4) + layer * 1.7) * 0.55 +
+        Math.sin(t * Math.PI * (3.2 + layer * 0.6) + layer * 0.9) * 0.3 +
+        Math.cos(t * Math.PI * 0.9 + layer) * 0.15;
+      points.push({ x, y: base - (wave + 0.8) * amp });
+    }
     ctx.beginPath();
     ctx.moveTo(0, height);
-    for (let step = 0; step <= 20; step += 1) {
-      const x = (width * step) / 20;
-      const crest = Math.sin(step * 1.42 + layer * 2) * 0.5 + Math.sin(step * 0.73 + layer) * 0.5;
-      ctx.lineTo(x, base - (crest + 1) * span * (0.09 - layer * 0.018));
+    ctx.lineTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length - 1; i += 1) {
+      const xc = (points[i].x + points[i + 1].x) / 2;
+      const yc = (points[i].y + points[i + 1].y) / 2;
+      ctx.quadraticCurveTo(points[i].x, points[i].y, xc, yc);
     }
+    const last = points[points.length - 1];
+    ctx.lineTo(last.x, last.y);
     ctx.lineTo(width, height);
     ctx.closePath();
-    ctx.fillStyle = ['#18383d', '#102e34', '#0a232b'][layer];
+    ctx.fillStyle = mountainColors[layer];
     ctx.fill();
   }
-  ctx.strokeStyle = 'rgba(163,184,179,0.09)';
-  ctx.lineWidth = 1;
-  for (let ribbon = 0; ribbon < 6; ribbon += 1) {
-    ctx.beginPath();
-    for (let step = 0; step <= 24; step += 1) {
-      const x = (width * step) / 24;
-      const y = height * (0.24 + ribbon * 0.12) + Math.sin(step * 0.4 + ribbon) * 8;
-      if (step === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-  // Sparse paper-grain flecks, with no random draws or unbounded particles.
-  ctx.fillStyle = 'rgba(244,234,210,0.035)';
-  for (let index = 0; index < 96; index += 1) {
-    ctx.fillRect((index * 97 + 17) % width, (index * 173 + 31) % height, 1, 1);
+
+  // Soft mist veil blending the mountain base into the lower arena.
+  if (typeof ctx.createLinearGradient === 'function') {
+    const mistTop = height * 0.68;
+    const mist = ctx.createLinearGradient(0, mistTop, 0, height);
+    mist.addColorStop(0, 'rgba(22, 30, 52, 0)');
+    mist.addColorStop(0.5, 'rgba(24, 34, 58, 0.22)');
+    mist.addColorStop(1, 'rgba(12, 16, 28, 0.52)');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, mistTop, width, height - mistTop);
   }
 }
