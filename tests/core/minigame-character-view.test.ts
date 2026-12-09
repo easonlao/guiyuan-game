@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { CharacterView } from '../../src/minigame/views/character-view.js';
 import {
   CHARACTER_PIXEL_SIZE,
@@ -590,5 +590,87 @@ describe('CharacterView: 顶部五行状态栏 4 档与预览/结算脉冲', () 
     expect(p2Palm.y).toBeCloseTo(p2Chest.y, 5);
     expect((p2Chest.y - p2Frame.y) / p2Frame.height).toBeCloseTo(0.315, 1);
     expect(p2Chest.x).toBeLessThan(p2Frame.centerX);
+  });
+});
+
+describe('CharacterView：图集不可用时的占位剪影', () => {
+  /** P1 阵营色（`THEME.jade`）的 rgba 形式，与 `withAlpha(…, 0.3)` 一致。 */
+  const P1_FILL = 'rgba(128, 214, 186, 0.3)';
+  /** P2 阵营色（`THEME.rival`）的 rgba 形式。 */
+  const P2_FILL = 'rgba(134, 184, 203, 0.3)';
+
+  it('不空屏：用阵营色画头 + 身体轮廓 + 双腿，站位与立绘同一帧', () => {
+    const view = makeView();
+    const ctx = new RecordingContext();
+    view.renderCharacters(ctx.asContext());
+
+    // 这条用例针对的旧行为：图集没解码成功就一个像素都不画，棋盘上只剩法盘和 HUD。
+    expect(ctx.drawCallCount()).toBeGreaterThan(0);
+    expect(ctx.images).toHaveLength(0);
+
+    for (const [player, fill] of [
+      ['P1', P1_FILL],
+      ['P2', P2_FILL],
+    ] as const) {
+      const frame = view.getCharacterFrame(player);
+      // 头：一颗落在帧内的圆，水平居中对齐阵心。
+      const head = ctx.arcs.find((arc) => Math.abs(arc.x - frame.centerX) < 1 && arc.radius > 4);
+      expect(head, `${player} 应该有头部占位`).toBeDefined();
+      expect(head!.y).toBeGreaterThan(frame.y);
+      expect(head!.y).toBeLessThan(frame.y + frame.height);
+      // 身体 + 双腿：阵营填充色。
+      expect(ctx.paths.some((path) => String(path.color) === fill)).toBe(true);
+      const legs = ctx.rects.filter(
+        (rect) => String(rect.color) === fill && rect.h > frame.height * 0.3,
+      );
+      expect(legs, `${player} 应该有两条腿`).toHaveLength(2);
+      // 脚底不越过帧底（站位锚点与正常立绘一致）。
+      expect(Math.max(...legs.map((leg) => leg.y + leg.h))).toBeLessThanOrEqual(
+        frame.y + frame.height + 0.001,
+      );
+    }
+    // 每个阵营各一颗头。
+    expect(ctx.arcs.filter((arc) => arc.radius > 4)).toHaveLength(2);
+  });
+
+  it('缺图集只告警一次，不随每帧刷屏', () => {
+    const view = makeView();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // 加载/解码失败由宿主回调 `setHdAtlas(player, null)` 上报；解码中的空窗期不算失败。
+    view.setHdAtlas('P1', null);
+    for (let frame = 0; frame < 5; frame += 1) {
+      const ctx = new RecordingContext();
+      view.renderCharacters(ctx.asContext());
+      view.updateTimers(0.016);
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('图集可用时不画剪影：只按图集出图', () => {
+    const view = makeView();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    view.setHdAtlas('P1', {
+      image: {} as CanvasImageSource,
+      width: 1500,
+      height: 1536,
+      cellWidth: 300,
+      cellHeight: 256,
+    });
+    view.setHdAtlas('P2', {
+      image: {} as CanvasImageSource,
+      width: 1245,
+      height: 1536,
+      cellWidth: 249,
+      cellHeight: 256,
+    });
+    const ctx = new RecordingContext();
+    view.renderCharacters(ctx.asContext());
+
+    expect(ctx.images.length).toBeGreaterThan(0);
+    expect(ctx.paths.some((path) => String(path.color) === P1_FILL)).toBe(false);
+    expect(ctx.rects.some((rect) => String(rect.color) === P2_FILL)).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

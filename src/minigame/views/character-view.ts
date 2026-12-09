@@ -107,6 +107,10 @@ export class CharacterView extends Container {
   private _compact: boolean;
   private _formations: Record<PlayerId, CharacterFormationAnchor>;
   private _interleavedWithBoard = false;
+  /** 已上报图集加载失败的阵营：只有真失败才告警，解码中的正常空窗期不算失败。 */
+  private readonly _hdAtlasFailed = new Set<PlayerId>();
+  /** 已为哪些阵营打过占位告警：这个分支每帧都跑，逐帧告警会直接刷爆小游戏日志。 */
+  private readonly _placeholderWarned = new Set<PlayerId>();
 
   private _round = 0;
   private _maxRounds = 0;
@@ -302,8 +306,11 @@ export class CharacterView extends Container {
       atlas.height > 0
     ) {
       this._hdAtlases[player] = atlas;
+      this._hdAtlasFailed.delete(player);
     } else {
       delete this._hdAtlases[player];
+      // 宿主只在加载/解码失败时回调 `null`：记下来，占位态才告警（解码中的空窗期不算失败）。
+      this._hdAtlasFailed.add(player);
     }
   }
 
@@ -1078,10 +1085,8 @@ export class CharacterView extends Container {
 
   private drawCharacterAtFormation(ctx: CanvasRenderingContext2D, player: PlayerId): void {
     const hdAtlas = this._hdAtlases[player];
-    if (hdAtlas === undefined && this._spriteAtlas === null) {
-      // HD/精灵图集尚未解码就绪前不绘制任何像素小人回退，彻底杜绝刷新闪现旧版像素图
-      return;
-    }
+    // 图集不可用不等于「这里没有角色」：走占位剪影（见 `drawCharacterPlaceholder`），
+    // 站位锚点与正常立绘共用同一个 `CharacterFrameRect`。
     const frame = this.getCharacterFrame(player);
     const expression = this._expressions[player];
     const hurtFlash = this.getHurtFlash(player);
@@ -1192,6 +1197,9 @@ export class CharacterView extends Container {
           frame.height,
           combinedMotion,
         );
+      } else {
+        // 图集没解码成功（读包 / 缓存 / 解码任一步失败）也不留空棋盘：画一个能看出「这里有角色」的剪影。
+        this.drawCharacterPlaceholder(ctx, player, frame, pose, combinedMotion);
       }
       ctx.restore();
     };
@@ -1245,6 +1253,66 @@ export class CharacterView extends Container {
       this.drawBubble(ctx, frame, bubble.text);
     }
     ctx.restore();
+  }
+
+  /**
+   * 图集不可用时的占位剪影（头 + 身体轮廓 + 阵营配色）：站位锚点与正常立绘共用
+   * 同一个 `CharacterFrameRect`，让人能看出「这里有一个角色，只是资源没加载出来」。
+   * 不允许新增图片资源，全部走 Canvas 绘图 API。
+   */
+  private drawCharacterPlaceholder(
+    ctx: CanvasRenderingContext2D,
+    player: PlayerId,
+    frame: CharacterFrameRect,
+    pose: CharacterActionState,
+    motion: { x: number; y: number } | undefined,
+  ): void {
+    if (this._hdAtlasFailed.has(player) && !this._placeholderWarned.has(player)) {
+      this._placeholderWarned.add(player);
+      console.warn('[Guiyuan] 人物图集不可用，改用占位剪影', { player });
+    }
+    const accent = player === 'P1' ? P1_COLOR : P2_COLOR;
+    const fill = withAlpha(accent, 0.3);
+    const rim = withAlpha(accent, 0.82);
+    // 呼吸与出手前倾都压得很小：占位态只需「像个人站在阵心」，不要抢画面。
+    const breathe = 1 + Math.sin(this._tick * 2.1) * 0.012;
+    const lean = pose === 'attack' || pose === 'burst' || pose === 'cast' ? 0.03 : 0;
+    const height = frame.height * breathe;
+    const centerX = frame.centerX + (motion?.x ?? 0) + frame.width * lean;
+    const top = frame.y + frame.height - height + (motion?.y ?? 0);
+    const footY = top + height;
+    const headRadius = height * 0.085;
+    const headCenterY = top + headRadius * 1.25;
+    // 肩膀要接住头的下沿（留缝会读成「飘着的头」）。
+    const shoulderY = headCenterY + headRadius * 1.2;
+    const hipY = top + height * 0.6;
+    // 胸核/合印锚点在 `frame.y + 0.325 * height`（见 `getChestPosition`），身体轮廓盖住这一带。
+    // 肩宽 ≈ 0.25 身高（真人比例区间），太窄会读成一根竖条。
+    const shoulderHalf = height * 0.125;
+    const hipHalf = height * 0.095;
+
+    ctx.strokeStyle = rim;
+    ctx.fillStyle = fill;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(centerX, headCenterY, headRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(centerX - shoulderHalf, shoulderY);
+    ctx.lineTo(centerX + shoulderHalf, shoulderY);
+    ctx.lineTo(centerX + hipHalf, hipY);
+    ctx.lineTo(centerX - hipHalf, hipY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 两条腿：细长竖条，让剪影读得出「站着」而不是一块色块。
+    const legWidth = height * 0.06;
+    const legGap = height * 0.018;
+    ctx.fillRect(centerX - legGap - legWidth, hipY, legWidth, footY - hipY);
+    ctx.fillRect(centerX + legGap, hipY, legWidth, footY - hipY);
   }
 
   /** 气泡：挂在阵心角色头顶上方，限宽在视口内。 */
@@ -1352,4 +1420,14 @@ function truncateToWidth(text: string, maxWidth: number, fontSize: number): stri
     chars.pop();
   }
   return `${chars.join('')}…`;
+}
+
+/** 把 `#rrggbb` 主题色转成带透明度的 `rgba()`；非该形式原样返回（渐变等已自带 alpha）。 */
+function withAlpha(color: string, alpha: number): string {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color);
+  if (hex === null) {
+    return color;
+  }
+  const value = Number.parseInt(hex[1], 16);
+  return `rgba(${(value >> 16) & 0xff}, ${(value >> 8) & 0xff}, ${value & 0xff}, ${alpha})`;
 }
