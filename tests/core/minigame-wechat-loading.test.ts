@@ -8,6 +8,8 @@ import {
   P2_HD_ATLAS_SIZE,
 } from '../../src/minigame/character-sprite.js';
 import {
+  BATTLE_BG_PATH,
+  BATTLE_BG_SIZE,
   CharacterImageDimensions,
   WechatCharacterFileSystem,
   WechatCharacterImage,
@@ -51,6 +53,7 @@ function startWechat(
   const schedule = { frame: undefined as ((timestamp: number) => void) | undefined };
   let source = '';
   const images: WechatCharacterImage[] = [];
+  const bgImages: WechatCharacterImage[] = [];
   const callbacksBeforeSource: boolean[] = [];
   const makeImage = (): WechatCharacterImage => {
     let requestedSource = '';
@@ -64,13 +67,25 @@ function startWechat(
       set src(value: string) {
         requestedSource = value;
         source = value;
+        if (value === BATTLE_BG_PATH) {
+          const idx = images.indexOf(image);
+          if (idx >= 0) images.splice(idx, 1);
+          bgImages.push(image);
+        }
         if (typeof dimensions === 'function') {
           Object.assign(image, dimensions(value));
         }
-        callbacksBeforeSource.push(
-          typeof image.onload === 'function' && typeof image.onerror === 'function',
-        );
-        if (options.autoCacheLoad && value !== P1_HD_ATLAS_PATH && value !== P2_HD_ATLAS_PATH) {
+        if (value !== BATTLE_BG_PATH) {
+          callbacksBeforeSource.push(
+            typeof image.onload === 'function' && typeof image.onerror === 'function',
+          );
+        }
+        if (
+          options.autoCacheLoad &&
+          value !== BATTLE_BG_PATH &&
+          value !== P1_HD_ATLAS_PATH &&
+          value !== P2_HD_ATLAS_PATH
+        ) {
           image.onload?.();
           if (options.throwAfterCacheLoad)
             throw new Error('source setter threw after successful decoding');
@@ -128,6 +143,7 @@ function startWechat(
   return {
     image: images[0],
     images,
+    bgImages,
     callbacksBeforeSource,
     draws,
     texts,
@@ -518,4 +534,30 @@ describe('Delivered WeChat capsule safe header', () => {
       expect(host.logs.some(({ level }) => level === 'error')).toBe(false);
     },
   );
+});
+
+describe('Delivered WeChat battle background loading', () => {
+  it('packages battle_bg.jpg, draws cover background after onload, and falls back cleanly on error', () => {
+    const project = JSON.parse(
+      readFileSync(new URL('../../minigame/project.config.json', import.meta.url), 'utf8'),
+    );
+    expect(project.packOptions.include).toContainEqual({
+      type: 'file',
+      value: BATTLE_BG_PATH,
+    });
+
+    const host = startWechat((src) => (src === BATTLE_BG_PATH ? BATTLE_BG_SIZE : sizeFor(src)));
+    expect(host.bgImages).toHaveLength(1);
+    expect(host.bgImages[0].src).toBe(BATTLE_BG_PATH);
+
+    host.bgImages[0].onload?.();
+    host.renderNext();
+    expect(host.draws.some((args) => args[0] === host.bgImages[0])).toBe(true);
+
+    const errHost = startWechat(sizeFor);
+    errHost.bgImages[0].onerror?.({ errMsg: 'load fail' });
+    errHost.renderNext();
+    expect(errHost.draws.some((args) => args[0] === errHost.bgImages[0])).toBe(false);
+    expect(errHost.logs.some(({ level }) => level === 'error')).toBe(false);
+  });
 });

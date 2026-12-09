@@ -1643,7 +1643,6 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     POINTS_CONFIG
   );
   const THEME = {
-    ink: "#081b22",
     deep: "#0c252d",
     panel: "#102e35",
     panelRaised: "#183a40",
@@ -1651,10 +1650,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     ivory: "#f4ead2",
     muted: "#a3b8b3",
     gold: "#d8b876",
-    goldDim: "#8d7852",
     jade: "#80d6ba",
     rival: "#86b8cb",
-    damage: "#ee8d77",
     /**
      * 候选标记的专属强调色：故意**不取任何五行色、也不取节点级状态的金**。
      * 之前用元素色加亮时，亮底（点亮 / 加持）上趋近白，与「加持」的径向光晕读成同一种东西（金最明显）；
@@ -1665,67 +1662,114 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     candidateLit: "#cfc2ee",
     font: '"PingFang SC", "Microsoft YaHei", sans-serif'
   };
-  function drawPanel(ctx, x, y, width, height, accent = THEME.edge, fill = THEME.panel) {
-    ctx.fillStyle = fill;
-    ctx.fillRect(x, y, width, height);
+  function traceRoundedRect(ctx, x, y, width, height, radius) {
+    const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+    ctx.beginPath();
+    if (typeof ctx.roundRect === "function") {
+      ctx.roundRect(x, y, width, height, r);
+    } else {
+      ctx.rect(x, y, width, height);
+    }
+  }
+  function drawPanel(ctx, x, y, width, height, accent = THEME.edge, fill = THEME.panel, radius = 11) {
+    const translucentFill = fill === THEME.panel ? "rgba(14, 38, 45, 0.78)" : fill === THEME.deep ? "rgba(10, 28, 36, 0.76)" : fill === THEME.panelRaised ? "rgba(22, 54, 60, 0.84)" : fill;
+    ctx.fillStyle = translucentFill;
+    traceRoundedRect(ctx, x, y, width, height, radius);
+    ctx.fill();
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1;
-    ctx.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
-    ctx.strokeStyle = "rgba(244,234,210,0.10)";
-    ctx.strokeRect(x + 4.5, y + 4.5, width - 9, height - 9);
-    ctx.fillStyle = accent;
-    for (const cornerX of [x, x + width - 7]) {
-      for (const cornerY of [y, y + height - 2]) {
-        ctx.fillRect(cornerX, cornerY, 7, 2);
-      }
+    traceRoundedRect(
+      ctx,
+      x + 0.5,
+      y + 0.5,
+      Math.max(0, width - 1),
+      Math.max(0, height - 1),
+      Math.max(0, radius - 0.5)
+    );
+    ctx.stroke();
+    if (width > 6 && height > 6) {
+      ctx.strokeStyle = "rgba(216, 184, 118, 0.16)";
+      ctx.lineWidth = 1;
+      traceRoundedRect(ctx, x + 1.5, y + 1.5, width - 3, height - 3, Math.max(0, radius - 1.5));
+      ctx.stroke();
     }
   }
   function drawLandscape(ctx, width, height) {
-    ctx.fillStyle = THEME.ink;
+    if (typeof ctx.createLinearGradient === "function") {
+      const sky = ctx.createLinearGradient(0, 0, 0, height);
+      sky.addColorStop(0, "#090e1a");
+      sky.addColorStop(0.55, "#111b2e");
+      sky.addColorStop(1, "#161420");
+      ctx.fillStyle = sky;
+    } else {
+      ctx.fillStyle = "#090e1a";
+    }
     ctx.fillRect(0, 0, width, height);
     const span = Math.min(width, height);
-    const glow = ctx.createRadialGradient(
-      width * 0.5,
-      height * 0.48,
-      8,
-      width * 0.5,
-      height * 0.48,
-      span * 0.75
-    );
-    glow.addColorStop(0, "#1d4448");
-    glow.addColorStop(0.65, "#102e35");
-    glow.addColorStop(1, THEME.ink);
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, width, height);
+    if (typeof ctx.createRadialGradient === "function") {
+      const nebula = ctx.createRadialGradient(
+        width * 0.56,
+        height * 0.34,
+        8,
+        width * 0.56,
+        height * 0.34,
+        span * 0.85
+      );
+      nebula.addColorStop(0, "rgba(38, 62, 104, 0.2)");
+      nebula.addColorStop(0.55, "rgba(20, 32, 58, 0.08)");
+      nebula.addColorStop(1, "rgba(9, 14, 26, 0)");
+      ctx.fillStyle = nebula;
+      ctx.fillRect(0, 0, width, height);
+    }
+    const upperLimit = Math.max(1, Math.round(height * 0.56));
+    for (let index = 0; index < 44; index += 1) {
+      const sx = (index * 97 + 29) % Math.max(1, width);
+      const sy = (index * 131 + 19) % upperLimit;
+      const heightFade = 1 - sy / upperLimit;
+      const alpha = (0.08 + index % 5 * 0.045) * (0.45 + 0.55 * heightFade);
+      const size = index % 9 === 0 ? 1.6 : 1;
+      ctx.fillStyle = index % 3 === 0 ? `rgba(205, 224, 255, ${alpha.toFixed(3)})` : `rgba(244, 234, 210, ${alpha.toFixed(3)})`;
+      ctx.fillRect(sx, sy, size, size);
+    }
+    const mountainColors = [
+      "rgba(18, 28, 50, 0.42)",
+      "rgba(13, 20, 38, 0.62)",
+      "rgba(9, 13, 25, 0.82)"
+    ];
+    const steps = 40;
     for (let layer = 0; layer < 3; layer += 1) {
-      const base = height * (0.72 + layer * 0.075);
+      const base = height * (0.76 + layer * 0.065);
+      const amp = span * (0.065 - layer * 0.014);
+      const points = [];
+      for (let step = 0; step <= steps; step += 1) {
+        const t = step / steps;
+        const x = width * t;
+        const wave = Math.sin(t * Math.PI * (1.8 + layer * 0.4) + layer * 1.7) * 0.55 + Math.sin(t * Math.PI * (3.2 + layer * 0.6) + layer * 0.9) * 0.3 + Math.cos(t * Math.PI * 0.9 + layer) * 0.15;
+        points.push({ x, y: base - (wave + 0.8) * amp });
+      }
       ctx.beginPath();
       ctx.moveTo(0, height);
-      for (let step = 0; step <= 20; step += 1) {
-        const x = width * step / 20;
-        const crest = Math.sin(step * 1.42 + layer * 2) * 0.5 + Math.sin(step * 0.73 + layer) * 0.5;
-        ctx.lineTo(x, base - (crest + 1) * span * (0.09 - layer * 0.018));
+      ctx.lineTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length - 1; i += 1) {
+        const xc = (points[i].x + points[i + 1].x) / 2;
+        const yc = (points[i].y + points[i + 1].y) / 2;
+        ctx.quadraticCurveTo(points[i].x, points[i].y, xc, yc);
       }
+      const last = points[points.length - 1];
+      ctx.lineTo(last.x, last.y);
       ctx.lineTo(width, height);
       ctx.closePath();
-      ctx.fillStyle = ["#18383d", "#102e34", "#0a232b"][layer];
+      ctx.fillStyle = mountainColors[layer];
       ctx.fill();
     }
-    ctx.strokeStyle = "rgba(163,184,179,0.09)";
-    ctx.lineWidth = 1;
-    for (let ribbon = 0; ribbon < 6; ribbon += 1) {
-      ctx.beginPath();
-      for (let step = 0; step <= 24; step += 1) {
-        const x = width * step / 24;
-        const y = height * (0.24 + ribbon * 0.12) + Math.sin(step * 0.4 + ribbon) * 8;
-        if (step === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    ctx.fillStyle = "rgba(244,234,210,0.035)";
-    for (let index = 0; index < 96; index += 1) {
-      ctx.fillRect((index * 97 + 17) % width, (index * 173 + 31) % height, 1, 1);
+    if (typeof ctx.createLinearGradient === "function") {
+      const mistTop = height * 0.68;
+      const mist = ctx.createLinearGradient(0, mistTop, 0, height);
+      mist.addColorStop(0, "rgba(22, 30, 52, 0)");
+      mist.addColorStop(0.5, "rgba(24, 34, 58, 0.22)");
+      mist.addColorStop(1, "rgba(12, 16, 28, 0.52)");
+      ctx.fillStyle = mist;
+      ctx.fillRect(0, mistTop, width, height - mistTop);
     }
   }
   const WUXING_PALETTE = {
@@ -1735,521 +1779,231 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     [WuXing.METAL]: { name: "金", main: "#cbd5cd", light: "#f5f1de", dark: "#5e7378" },
     [WuXing.WATER]: { name: "水", main: "#75b4cb", light: "#bce4eb", dark: "#315363" }
   };
-  function drawPixelRect(ctx, x, y, w, h, color) {
-    ctx.fillStyle = color;
-    ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
-  }
-  const CHARACTER_PIXEL_SIZE = 4;
-  const CHARACTER_SPRITE_BOUNDS = {
-    top: -15,
-    bottom: 12
+  const ENERGY_ORB_PALETTE = {
+    [WuXing.WOOD]: {
+      yin: "#147a58",
+      yinRim: "#38cc96",
+      yang: "#98f5be",
+      yangRim: "#d9ffea",
+      glow: "#4fd18b"
+    },
+    [WuXing.FIRE]: {
+      yin: "#8c2d19",
+      yinRim: "#eb6538",
+      yang: "#ffb36b",
+      yangRim: "#ffe8c2",
+      glow: "#f26d5b"
+    },
+    [WuXing.EARTH]: {
+      yin: "#7a4b12",
+      yinRim: "#d99b38",
+      yang: "#ffe07a",
+      yangRim: "#fff5cc",
+      glow: "#d9a74a"
+    },
+    [WuXing.METAL]: {
+      yin: "#394b63",
+      yinRim: "#7f9bbd",
+      yang: "#fff2c6",
+      yangRim: "#ffffff",
+      glow: "#e6d8ad"
+    },
+    [WuXing.WATER]: {
+      yin: "#163d73",
+      yinRim: "#3e88db",
+      yang: "#9ee8ff",
+      yangRim: "#e0f8ff",
+      glow: "#5ca8e6"
+    }
   };
-  function drawPixelCharacter(ctx, x, y, isPlayer, state, animTick) {
-    const p = CHARACTER_PIXEL_SIZE;
-    const dir = isPlayer ? 1 : -1;
-    const bob = {
-      idle: Math.sin(animTick * 0.08) * 2,
-      attack: -2,
-      burst: -3,
-      cast: Math.sin(animTick * 0.06) * 1.5,
-      hurt: 2,
-      celebrate: -Math.abs(Math.sin(animTick * 0.12)) * 3,
-      win: Math.sin(animTick * 0.08) * 1.5,
-      lose: 2
-    };
-    const ink = "#203c40";
-    const robe = isPlayer ? "#4b9b86" : "#648da0";
-    const shade = isPlayer ? "#2c665c" : "#3e6178";
-    const light = isPlayer ? "#b5dfc4" : "#c5e1df";
-    const hair = isPlayer ? "#263c43" : "#e2ede8";
-    const hairShade = isPlayer ? "#45606a" : "#9eb9bc";
-    const skin = "#f5d9ba";
-    const gold = "#d8b876";
-    const shape = (points, color, outline = true) => {
-      ctx.beginPath();
-      const first = points[0];
-      ctx.moveTo(first[0] * p * dir, first[1] * p);
-      for (const point of points.slice(1)) {
-        if (point.length === 2) ctx.lineTo(point[0] * p * dir, point[1] * p);
-        else ctx.quadraticCurveTo(point[0] * p * dir, point[1] * p, point[2] * p * dir, point[3] * p);
+  const CENTER_RUNE_STYLES = {
+    [WuXing.WOOD]: { main: "#4fd18b", light: "#b8f7d4", dark: "#143627" },
+    [WuXing.FIRE]: { main: "#f26d5b", light: "#ffd4c2", dark: "#3d1514" },
+    [WuXing.EARTH]: { main: "#d9a74a", light: "#ffebb3", dark: "#36260f" },
+    [WuXing.METAL]: { main: "#e6d8ad", light: "#fff9e6", dark: "#2c2920" },
+    [WuXing.WATER]: { main: "#5ca8e6", light: "#c4e7ff", dark: "#112840" }
+  };
+  function tracePolygon(ctx, sides, r, offsetAngle = 0) {
+    ctx.beginPath();
+    for (let i = 0; i < sides; i += 1) {
+      const a = offsetAngle + i * Math.PI * 2 / sides;
+      const vx = Math.cos(a) * r;
+      const vy = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+    ctx.closePath();
+  }
+  function traceStar(ctx, points, outerR, innerR, offsetAngle = 0) {
+    ctx.beginPath();
+    const total = points * 2;
+    for (let i = 0; i < total; i += 1) {
+      const a = offsetAngle + i * Math.PI / points;
+      const r = i % 2 === 0 ? outerR : innerR;
+      const vx = Math.cos(a) * r;
+      const vy = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+    ctx.closePath();
+  }
+  function traceWaveCircle(ctx, baseR, amp, waves, phase) {
+    const steps = 36;
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i += 1) {
+      const a = i / steps * Math.PI * 2;
+      const r = baseR + Math.sin(a * waves + phase) * amp;
+      const vx = Math.cos(a) * r;
+      const vy = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+    ctx.closePath();
+  }
+  function drawElementRuneFrame(ctx, element, outerR, style, isYang, animTick) {
+    const orbPal = ENERGY_ORB_PALETTE[element];
+    const rimHighlight = isYang ? orbPal.yangRim : orbPal.yinRim;
+    const innerStroke = isYang ? "#fff5cc" : orbPal.yinRim;
+    const innerR = outerR * 0.76;
+    const strokeBackdropAndRim = () => {
+      if (typeof ctx.createRadialGradient === "function") {
+        const bg = ctx.createRadialGradient(0, -outerR * 0.16, outerR * 0.1, 0, 0, outerR);
+        if (isYang) {
+          bg.addColorStop(0, orbPal.yangRim);
+          bg.addColorStop(0.62, orbPal.yang);
+          bg.addColorStop(1, orbPal.glow);
+        } else {
+          bg.addColorStop(0, orbPal.yin);
+          bg.addColorStop(0.75, style.dark);
+          bg.addColorStop(1, "#090e1c");
+        }
+        ctx.fillStyle = bg;
+      } else {
+        ctx.fillStyle = isYang ? orbPal.yang : orbPal.yin;
       }
-      ctx.closePath();
-      ctx.fillStyle = color;
       ctx.fill();
-      if (outline) {
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-      }
-    };
-    const oval = (cx, cy, rx, ry, color, outline = false) => {
-      shape(
-        [
-          [cx - rx, cy],
-          [cx - rx, cy - ry, cx, cy - ry],
-          [cx + rx, cy - ry, cx + rx, cy],
-          [cx + rx, cy + ry, cx, cy + ry],
-          [cx - rx, cy + ry, cx - rx, cy]
-        ],
-        color,
-        outline
-      );
-    };
-    const line = (points, color, width = 1.2) => {
-      ctx.beginPath();
-      ctx.moveTo(points[0][0] * p * dir, points[0][1] * p);
-      for (const point of points.slice(1)) ctx.lineTo(point[0] * p * dir, point[1] * p);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = isYang ? "rgba(32, 20, 8, 0.85)" : "rgba(8, 12, 24, 0.92)";
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.strokeStyle = isYang ? orbPal.yangRim : orbPal.yinRim;
+      ctx.lineWidth = isYang ? 1.8 : 1.5;
       ctx.stroke();
     };
-    ctx.save();
-    ctx.translate(x, y + bob[state]);
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    if (!isPlayer) {
-      shape(
-        [
-          [-4.8, -10],
-          [-7, -8, -6.1, 4.5],
-          [-4.2, 3.8],
-          [-3.4, -7],
-          [3.4, -7],
-          [4.3, 4.7],
-          [6.8, 4.1, 5.7, -9]
-        ],
-        hair
-      );
-      line(
-        [
-          [-5.2, -5],
-          [-5.3, 2.7]
-        ],
-        hairShade
-      );
-      line(
-        [
-          [4.8, -5],
-          [5.1, 3]
-        ],
-        hairShade
-      );
-    } else {
-      shape(
-        [
-          [-2.8, -8],
-          [-5, -5, -4.3, 2],
-          [-3.2, 0.7],
-          [-2.3, -5]
-        ],
-        shade
-      );
-    }
-    const spread = state === "celebrate" ? 0.8 : 0;
-    oval(-2.9 - spread, 10.2, 1.8, 1.1, ink, true);
-    oval(2.9 + spread, 10.2, 1.8, 1.1, ink, true);
-    line(
-      [
-        [-4 - spread, 10.4],
-        [-2.1 - spread, 10.4]
-      ],
-      gold
-    );
-    line(
-      [
-        [2.1 + spread, 10.4],
-        [4 + spread, 10.4]
-      ],
-      gold
-    );
-    shape(
-      [
-        [-3.6, 1],
-        [-5.2, 5, -6.1, 9],
-        [-2.2, 10, 0, 9.6],
-        [3.8, 10, 6.1, 9],
-        [5.1, 5, 3.6, 1]
-      ],
-      shade
-    );
-    shape(
-      [
-        [-3.4, 1.2],
-        [-4.3, 5.5, -4.7, 8.9],
-        [0, 9.7, 4.9, 8.9],
-        [3.6, 5.3, 2.8, 1.2]
-      ],
-      robe
-    );
-    shape(
-      [
-        [0, 2],
-        [0.2, 6, -0.8, 9.2],
-        [1.1, 9.4, 2.3, 9.1],
-        [1.8, 5, 1.2, 2]
-      ],
-      light,
-      false
-    );
-    line(
-      [
-        [-4.8, 8.7],
-        [-1.1, 9.1]
-      ],
-      gold
-    );
-    line(
-      [
-        [2.5, 9],
-        [4.9, 8.6]
-      ],
-      gold
-    );
-    line(
-      [
-        [-2.6, 4],
-        [-3.3, 7.6]
-      ],
-      shade
-    );
-    shape(
-      [
-        [-2.3, -4.8],
-        [-4.5, -4.7, -4.8, -2.2],
-        [-3.9, 2.5],
-        [3.9, 2.5],
-        [4.8, -2.2],
-        [4.2, -4.8, 2.1, -4.8]
-      ],
-      robe
-    );
-    oval(0, -5.1, 1.2, 1.3, skin, true);
-    shape(
-      [
-        [-2.6, -4.8],
-        [-1.5, -3.5, 1.3, -1.4],
-        [2.7, -4.8],
-        [1.2, -4.2],
-        [0, -2.7],
-        [-1.4, -4.6]
-      ],
-      light,
-      false
-    );
-    line(
-      [
-        [-2.4, -4.5],
-        [1.1, -1.4],
-        [0.4, 1.5]
-      ],
-      shade
-    );
-    if (!isPlayer) {
-      shape(
-        [
-          [-4.4, -4.1],
-          [-3.7, -5.3, -2.5, -4.5],
-          [-1.4, -3.4],
-          [-3.3, -2.5],
-          [-4.4, -3]
-        ],
-        light
-      );
-      shape(
-        [
-          [4.4, -4.1],
-          [3.7, -5.3, 2.5, -4.5],
-          [1.4, -3.4],
-          [3.3, -2.5],
-          [4.4, -3]
-        ],
-        light
-      );
-    }
-    shape(
-      [
-        [-4, 1.4],
-        [4, 1.4],
-        [3.9, 2.5],
-        [-3.9, 2.5]
-      ],
-      shade
-    );
-    oval(0, 1.9, 0.8, 0.7, gold, true);
-    line(
-      [
-        [1.8, 2.5],
-        [2.1, 4.4]
-      ],
-      gold
-    );
-    oval(2.1, 4.8, 0.65, 0.9, light, true);
-    const arm = (side, wristX, wristY) => {
-      const shoulderX = side * 3.7;
-      const dx = wristX - shoulderX;
-      const dy = wristY + 3.2;
-      const length = Math.hypot(dx, dy);
-      const nx = -dy / length;
-      const ny = dx / length;
-      shape(
-        [
-          [shoulderX + nx * 1.2, -3.2 + ny * 1.2],
-          [
-            shoulderX + dx * 0.55 + nx * 2.1,
-            -3.2 + dy * 0.55 + ny * 2.1,
-            wristX + nx * 1.25,
-            wristY + ny * 1.25
-          ],
-          [wristX - nx * 1.25, wristY - ny * 1.25],
-          [
-            shoulderX + dx * 0.45 - nx * 1.9,
-            -3.2 + dy * 0.45 - ny * 1.9,
-            shoulderX - nx * 1.2,
-            -3.2 - ny * 1.2
-          ]
-        ],
-        side > 0 ? robe : shade
-      );
-      line(
-        [
-          [wristX + nx * 1.2, wristY + ny * 1.2],
-          [wristX - nx * 1.2, wristY - ny * 1.2]
-        ],
-        gold,
-        1.8
-      );
-      oval(wristX + dx / length * 0.65, wristY + dy / length * 0.65, 0.85, 1, skin, true);
-    };
-    const drop = state === "lose" ? 1.2 : state === "hurt" ? 0.4 : 0;
-    ctx.save();
-    ctx.translate(0, drop * p);
-    oval(-4.3, -7.8, 0.8, 1.2, skin, true);
-    oval(4.3, -7.8, 0.8, 1.2, skin, true);
-    shape(
-      [
-        [-4.4, -10.5],
-        [-3.6, -12.5, 0, -12.5],
-        [4, -12.4, 4.5, -10.1],
-        [4.8, -6.4, 2.5, -5.2],
-        [0, -4.3, -2.4, -5.2],
-        [-4.8, -6.4, -4.4, -10.5]
-      ],
-      skin
-    );
-    oval(-2.8, -6.8, 0.8, 0.35, "#e9b8a0");
-    oval(2.9, -6.8, 0.8, 0.35, "#e9b8a0");
-    if (isPlayer) {
-      oval(-1.1, -13.2, 1.9, 0.8, hair, true);
-      shape(
-        [
-          [-4.5, -8.3],
-          [-5.2, -12.5, -1.4, -12.6],
-          [2.8, -13.3, 4.5, -10.5],
-          [4.9, -9.1, 4.3, -8.2],
-          [3.4, -8.8, 2.7, -10.4],
-          [1.4, -9.1, 0.1, -9.7],
-          [-1.2, -10.4],
-          [-2.6, -8.9, -3.5, -9.5],
-          [-4.5, -8.3]
-        ],
-        hair
-      );
-      line(
-        [
-          [-2.7, -11.4],
-          [-0.7, -11.9],
-          [1.1, -11.5]
-        ],
-        hairShade
-      );
-      line(
-        [
-          [-2.8, -13.1],
-          [1.3, -13.1]
-        ],
-        gold,
-        2
-      );
-      oval(1.5, -13.1, 0.45, 0.45, light);
-    } else {
-      shape(
-        [
-          [-4.5, -7.5],
-          [-5.7, -12, -1.1, -12.8],
-          [2.9, -13, 4.5, -10.8],
-          [5.4, -8.8, 4.6, -7.3],
-          [3.8, -8.5, 3.1, -10.5],
-          [1.9, -9.3, 0.4, -9.8],
-          [-0.7, -10.6],
-          [-2.8, -8.8, -3.8, -9.2],
-          [-4.5, -7.5]
-        ],
-        hair
-      );
-      line(
-        [
-          [-3.6, -11.2],
-          [-1.5, -11.8]
-        ],
-        hairShade
-      );
-      line(
-        [
-          [0.8, -11.9],
-          [2.8, -11]
-        ],
-        hairShade
-      );
-      shape(
-        [
-          [-0.6, -11.7],
-          [0, -12.5],
-          [0.6, -11.7],
-          [0, -11]
-        ],
-        gold,
-        false
-      );
-    }
-    const happy = state === "celebrate" || state === "win";
-    const closed = state === "hurt" || state === "lose" || state === "cast";
-    for (const ex of [-1.9, 2]) {
-      const ey = -7.9;
-      if (happy)
-        line(
-          [
-            [ex - 0.65, ey + 0.2],
-            [ex, ey - 0.35],
-            [ex + 0.65, ey + 0.2]
-          ],
-          ink,
-          1.6
-        );
-      else if (closed)
-        line(
-          [
-            [ex - 0.65, ey],
-            [ex, ey + 0.2],
-            [ex + 0.65, ey]
-          ],
-          ink,
-          1.5
-        );
-      else {
-        oval(ex, ey, 0.62, 0.85, ink);
-        oval(ex + 0.16, ey - 0.28, 0.19, 0.25, "#fff8e9");
+    switch (element) {
+      case WuXing.WOOD: {
+        tracePolygon(ctx, 6, outerR, -Math.PI / 2);
+        strokeBackdropAndRim();
+        tracePolygon(ctx, 6, innerR, -Math.PI / 2 + Math.PI / 6);
+        ctx.strokeStyle = innerStroke;
+        ctx.lineWidth = 1.05;
+        ctx.stroke();
+        ctx.fillStyle = rimHighlight;
+        for (let i = 0; i < 6; i += 1) {
+          const a = -Math.PI / 2 + i * Math.PI / 3;
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * outerR * 0.88, Math.sin(a) * outerR * 0.88, 1.35, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
       }
-      line(
-        [
-          [ex - 0.65, -9],
-          [ex + 0.6, state === "attack" ? -8.7 : -9.1]
-        ],
-        hairShade
-      );
-    }
-    line(
-      [
-        [0.2, -7.1],
-        [0.55, -6.9]
-      ],
-      "#ce9d82",
-      1
-    );
-    if (happy)
-      shape(
-        [
-          [-0.7, -6.2],
-          [0, -5.3, 0.9, -6.2]
-        ],
-        "#ac6c59",
-        false
-      );
-    else
-      line(
-        [
-          [-0.5, -6.1],
-          [0.7, state === "lose" ? -6.3 : -6.1]
-        ],
-        "#ac6c59",
-        1.2
-      );
-    ctx.restore();
-    switch (state) {
-      case "idle":
-        arm(-1, -5.8, 2.4);
-        arm(1, 5.8, 2.4);
+      case WuXing.FIRE: {
+        traceStar(ctx, 4, outerR * 1.08, outerR * 0.72, -Math.PI / 2);
+        strokeBackdropAndRim();
+        tracePolygon(ctx, 4, innerR * 0.92, 0);
+        ctx.strokeStyle = innerStroke;
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
         break;
-      case "attack":
-        arm(-1, -6.2, 0.2);
-        arm(1, 8.8, -2.8);
+      }
+      case WuXing.EARTH: {
+        ctx.beginPath();
+        ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+        strokeBackdropAndRim();
+        const sq = innerR * 0.88;
+        ctx.beginPath();
+        ctx.rect(-sq, -sq, sq * 2, sq * 2);
+        ctx.strokeStyle = innerStroke;
+        ctx.lineWidth = 1.15;
+        ctx.stroke();
+        for (let i = 0; i < 8; i += 1) {
+          const a = i * Math.PI / 4;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * (outerR * 0.84), Math.sin(a) * (outerR * 0.84));
+          ctx.lineTo(Math.cos(a) * (outerR * 0.96), Math.sin(a) * (outerR * 0.96));
+          ctx.strokeStyle = rimHighlight;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
         break;
-      case "burst":
-        arm(-1, -7.2, -2.2);
-        arm(1, 8.8, -3.4);
+      }
+      case WuXing.METAL: {
+        traceStar(ctx, 4, outerR * 1.12, outerR * 0.56, -Math.PI / 4);
+        strokeBackdropAndRim();
+        ctx.beginPath();
+        ctx.arc(0, 0, innerR * 0.82, 0, Math.PI * 2);
+        ctx.strokeStyle = innerStroke;
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
         break;
-      case "cast":
-        arm(-1, -1.1, -2.6);
-        arm(1, 1.1, -2.6);
-        oval(0, -3.5, 0.55, 0.55, gold);
+      }
+      case WuXing.WATER: {
+        const phase = animTick * 0.05;
+        traceWaveCircle(ctx, outerR * 0.97, outerR * 0.055, 6, phase);
+        strokeBackdropAndRim();
+        traceWaveCircle(ctx, innerR * 0.94, outerR * 0.04, 6, -phase);
+        ctx.strokeStyle = innerStroke;
+        ctx.lineWidth = 1.05;
+        ctx.stroke();
         break;
-      case "hurt":
-        arm(-1, -4.5, -9.4);
-        arm(1, 4.5, -9.4);
-        break;
-      case "celebrate":
-        arm(-1, -6.4, -11.8);
-        arm(1, 6.4, -11.8);
-        line(
-          [
-            [-8, -9.3],
-            [-8, -8]
-          ],
-          gold,
-          1.8
-        );
-        line(
-          [
-            [8, -10.3],
-            [8, -9]
-          ],
-          gold,
-          1.8
-        );
-        break;
-      case "win":
-        arm(-1, -5.1, -0.5);
-        arm(1, 6.4, -11.8);
-        break;
-      case "lose":
-        arm(-1, -6, 3.7);
-        arm(1, 6, 3.7);
-        break;
-      default: {
-        const unhandled = state;
-        throw new Error(`未处理的角色姿势：${String(unhandled)}`);
       }
     }
-    ctx.restore();
-  }
-  function drawCenterTianGanRune(ctx, centerX, centerY, tg, animTick, radius = 25) {
-    const elemCfg = WUXING_PALETTE[tg.element] ?? WUXING_PALETTE[WuXing.WOOD];
-    const polarityName = tg.polarity === Polarity.YANG ? "阳" : "阴";
-    ctx.save();
-    ctx.fillStyle = THEME.deep;
-    ctx.strokeStyle = elemCfg.main;
-    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.arc(0, 0, outerR * 1.08, 0, Math.PI * 2);
+    ctx.strokeStyle = isYang ? "rgba(255, 224, 130, 0.9)" : "rgba(110, 158, 224, 0.58)";
+    ctx.lineWidth = isYang ? 1.7 : 1.15;
     ctx.stroke();
-    ctx.fillStyle = THEME.ivory;
-    ctx.font = `bold ${Math.min(22, radius)}px ${THEME.font}`;
+  }
+  function drawCenterTianGanRune(ctx, centerX, centerY, tg, animTick, radius = 28) {
+    const style = CENTER_RUNE_STYLES[tg.element] ?? CENTER_RUNE_STYLES[WuXing.WOOD];
+    const orbPal = ENERGY_ORB_PALETTE[tg.element] ?? ENERGY_ORB_PALETTE[WuXing.WOOD];
+    const isYang = tg.polarity === Polarity.YANG;
+    const pulse = 0.5 + 0.5 * Math.sin(animTick * 0.06);
+    const rot = animTick * 4e-3;
+    const outerR = radius * 1.12;
+    ctx.save();
+    if (typeof ctx.createRadialGradient === "function") {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const glowR = outerR * (1.38 + 0.06 * pulse);
+      const grad = ctx.createRadialGradient(centerX, centerY, outerR * 0.45, centerX, centerY, glowR);
+      grad.addColorStop(0, isYang ? "#fff5cc" : orbPal.yinRim);
+      grad.addColorStop(0.55, isYang ? orbPal.yang : "#28457a");
+      grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.globalAlpha *= isYang ? 0.28 + 0.07 * pulse : 0.16 + 0.04 * pulse;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, glowR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.translate(centerX, centerY);
+    ctx.rotate(rot);
+    drawElementRuneFrame(ctx, tg.element, outerR, style, isYang, animTick);
+    ctx.restore();
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(tg.name, centerX, centerY - 5);
-    ctx.fillStyle = elemCfg.light;
-    ctx.font = `11px ${THEME.font}`;
-    if (radius >= 22) ctx.fillText(`${elemCfg.name} · ${polarityName}`, centerX, centerY + 14);
+    ctx.lineJoin = "round";
+    const charFontSize = Math.round(Math.max(15, Math.min(26, radius * 0.92)));
+    ctx.font = `bold ${charFontSize}px ${THEME.font}`;
+    if (typeof ctx.strokeText === "function") {
+      ctx.strokeStyle = isYang ? "rgba(24, 16, 8, 0.92)" : "rgba(6, 10, 22, 0.95)";
+      ctx.lineWidth = 3.4;
+      ctx.strokeText(tg.name, centerX, centerY);
+    }
+    ctx.fillStyle = isYang ? "#fffdf2" : "#d9ecff";
+    ctx.fillText(tg.name, centerX, centerY);
     ctx.restore();
   }
   function isAttackAction(actionType) {
@@ -2287,62 +2041,63 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     let isBurst = false;
     const srcElem = act.sourceElement ?? act.element ?? WuXing.WOOD;
     const srcName = WUXING_PALETTE[srcElem]?.name ?? "";
+    const polName = act.polarity === Polarity.YANG ? "阳" : "阴";
     switch (act.actionType) {
       case ActionType.AUTO: {
-        label = "【吸纳】";
-        subLabel = "天干能量吸纳（充盈虚空/修复道损）";
+        label = `吸纳 · ${srcName}${polName}`;
+        subLabel = "";
         color = "#68d391";
         break;
       }
       case ActionType.CONVERT: {
-        label = "【调息】";
-        subLabel = `转同属${act.polarity === Polarity.YANG ? "阳" : "阴"}`;
+        label = `调息 · 转${polName}`;
+        subLabel = "";
         color = "#63b3ed";
         break;
       }
       case ActionType.TRANS: {
-        label = "【化】";
         const targetElem = getActionTargetElement(act);
         const targetName = WUXING_PALETTE[targetElem]?.name ?? "";
-        subLabel = `生${targetName}(${act.polarity === Polarity.YANG ? "阳" : "阴"})+1`;
+        label = `化 · ${srcName}→${targetName}`;
+        subLabel = "";
         color = "#4fd1c5";
         break;
       }
       case ActionType.ATK: {
-        label = "【破】";
         const targetElem = getActionTargetElement(act);
         const targetName = WUXING_PALETTE[targetElem]?.name ?? "";
-        subLabel = `克敌${targetName}(${act.polarity === Polarity.YANG ? "阳" : "阴"})-1`;
+        label = `破 · 攻${targetName}`;
+        subLabel = "";
         color = "#fc8181";
         break;
       }
       case ActionType.BURST: {
-        label = "【强化】";
         const targetElem = getActionTargetElement(act);
         const targetName = WUXING_PALETTE[targetElem]?.name ?? "";
-        subLabel = `消耗${srcName}·生${targetName}+2`;
+        label = `强化 · ${srcName}→${targetName}`;
+        subLabel = "";
         color = "#f6e05e";
         isBurst = true;
         break;
       }
       case ActionType.BURST_ATK: {
-        label = "【强破】";
         const targetElem = getActionTargetElement(act);
         const targetName = WUXING_PALETTE[targetElem]?.name ?? "";
-        subLabel = `消耗${srcName}·克${targetName}-2`;
+        label = `强破 · 攻${targetName}`;
+        subLabel = "";
         color = "#f56565";
         isBurst = true;
         break;
       }
       case ActionType.DISSIPATE: {
-        label = "【散气】";
-        subLabel = `天道满溢则亏·${act.polarity === Polarity.YANG ? "阳" : "阴"}回落至加持(-1)`;
+        label = `散气 · ${srcName}${polName}`;
+        subLabel = "";
         color = "#e2e8f0";
         break;
       }
       case ActionType.PASS: {
-        label = "【消散】";
-        subLabel = "无有效动作·消散过牌交接回合";
+        label = "消散 · 过牌";
+        subLabel = "";
         color = "#a0aec0";
         break;
       }
@@ -2368,6 +2123,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       __publicField(this, "onTouchStart");
       __publicField(this, "onTouchEnd");
       __publicField(this, "onTap");
+      __publicField(this, "onHoverEnter");
+      __publicField(this, "onHoverLeave");
       __publicField(this, "_parent", null);
       __publicField(this, "_children", []);
     }
@@ -2471,14 +2228,14 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     const halfWidthCount = totalCount - fullWidthCount;
     return (fullWidthCount * FULL_WIDTH_RATIO + halfWidthCount * HALF_WIDTH_RATIO) * fontSize;
   }
-  const PADDING_X = 12;
-  const PADDING_Y = 8;
-  const LABEL_FONT_SIZE = 14;
-  const SUB_LABEL_FONT_SIZE = 10;
-  const LABEL_LINE_HEIGHT = 20;
-  const SUB_LABEL_LINE_HEIGHT = 14;
-  const MIN_WIDTH = 72;
-  const DEFAULT_PRESS_SCALE = 0.92;
+  const PADDING_X = 16;
+  const PADDING_Y = 12;
+  const LABEL_FONT_SIZE = 15;
+  const SUB_LABEL_FONT_SIZE = 11;
+  const LABEL_LINE_HEIGHT = 22;
+  const SUB_LABEL_LINE_HEIGHT = 16;
+  const MIN_WIDTH = 80;
+  const DEFAULT_PRESS_SCALE = 0.97;
   const DEFAULT_COLOR = THEME.jade;
   const SUB_LABEL_COLOR = THEME.muted;
   const DISABLED_COLOR = THEME.edge;
@@ -2493,7 +2250,11 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       __publicField(this, "tapHandler");
       __publicField(this, "pressHandler");
       __publicField(this, "releaseHandler");
+      __publicField(this, "hoverEnterHandler");
+      __publicField(this, "hoverLeaveHandler");
       __publicField(this, "_disabled");
+      __publicField(this, "_pressed", false);
+      __publicField(this, "_hovered", false);
       __publicField(this, "_width");
       __publicField(this, "_height");
       this.label = options.label;
@@ -2502,6 +2263,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this.tapHandler = options.onTap;
       this.pressHandler = options.onPress;
       this.releaseHandler = options.onRelease;
+      this.hoverEnterHandler = options.onHoverEnter;
+      this.hoverLeaveHandler = options.onHoverLeave;
       this.pressScale = options.pressScale ?? DEFAULT_PRESS_SCALE;
       this._disabled = options.disabled ?? false;
       this._width = options.width ?? autoWidth(this.label, this.subLabel);
@@ -2509,6 +2272,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this.applySize();
       this.onTouchStart = () => this.press();
       this.onTouchEnd = () => this.release();
+      this.onHoverEnter = () => this.enterHover();
+      this.onHoverLeave = () => this.leaveHover();
       this.onTap = () => {
         if (!this._disabled) {
           this.tapHandler?.(this);
@@ -2522,8 +2287,15 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     set disabled(value) {
       this._disabled = value;
       if (value) {
+        this.leaveHover();
         this.release();
       }
+    }
+    get isPressed() {
+      return this._pressed;
+    }
+    get isHovered() {
+      return this._hovered;
     }
     get width() {
       return this._width;
@@ -2543,26 +2315,68 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     getSize() {
       return { width: this._width, height: this._height };
     }
-    /** 按下：进入缩放反馈态（禁用时忽略）。 */
+    /** 保持按下微缩（0.97×）期间命中矩形不随视觉缩水，避免边缘点击失灵。 */
+    containsPoint(localX, localY) {
+      const area = this.hitArea;
+      if (area === null) {
+        return false;
+      }
+      const unscaledX = localX * this.scaleX;
+      const unscaledY = localY * this.scaleY;
+      return unscaledX >= area.x && unscaledX <= area.x + area.width && unscaledY >= area.y && unscaledY <= area.y + area.height;
+    }
+    /** 悬停进入（禁用时忽略，已悬停时不重复触发）。 */
+    enterHover() {
+      if (this._disabled || this._hovered) {
+        return;
+      }
+      this._hovered = true;
+      this.hoverEnterHandler?.(this);
+    }
+    /** 悬停离开。 */
+    leaveHover() {
+      if (!this._hovered) {
+        return;
+      }
+      this._hovered = false;
+      this.hoverLeaveHandler?.(this);
+    }
+    /** 按下：进入 0.97× 缩放反馈态（禁用时忽略，幂等保稳不闪烁）。 */
     press() {
       if (this._disabled) {
         return;
       }
       this.scaleX = this.pressScale;
       this.scaleY = this.pressScale;
+      if (this._pressed) {
+        return;
+      }
+      this._pressed = true;
       this.pressHandler?.(this);
     }
     /** 抬起（或取消）：恢复常态缩放。 */
     release() {
       this.scaleX = 1;
       this.scaleY = 1;
+      if (!this._pressed) {
+        return;
+      }
+      this._pressed = false;
       this.releaseHandler?.(this);
+    }
+    /** 面板收起/切换时静默清理全部残留按压与悬停态。 */
+    resetInteractionState() {
+      this._pressed = false;
+      this._hovered = false;
+      this.scaleX = 1;
+      this.scaleY = 1;
     }
     /** 画一个底色方块 + 描边 + 标题/副标题；变换与透明度已由 `Node.render` 就位。 */
     renderSelf(ctx) {
       const left = -this._width / 2;
       const top = -this._height / 2;
       const accent = this._disabled ? DISABLED_COLOR : this.color;
+      const active = !this._disabled && (this._pressed || this._hovered || this.scaleX < 1);
       drawPanel(
         ctx,
         left,
@@ -2570,16 +2384,28 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         this._width,
         this._height,
         accent,
-        this._disabled ? THEME.deep : this.scaleX < 1 ? THEME.panelRaised : THEME.panel
+        this._disabled ? THEME.deep : active ? THEME.panelRaised : THEME.panel
       );
+      ctx.save();
+      ctx.globalAlpha *= active ? 0.96 : 0.78;
       ctx.fillStyle = accent;
-      ctx.fillRect(left + 8, top + 9, 3, this._height - 18);
+      const barHeight = Math.max(4, this._height - 22);
+      ctx.beginPath();
+      if (typeof ctx.roundRect === "function") {
+        ctx.roundRect(left + 10, top + 11, 3, barHeight, 1.5);
+        ctx.fill();
+      } else {
+        ctx.fillRect(left + 10, top + 11, 3, barHeight);
+      }
+      ctx.restore();
       ctx.textAlign = "center";
-      ctx.textBaseline = "alphabetic";
+      ctx.textBaseline = "middle";
       ctx.fillStyle = this._disabled ? DISABLED_COLOR : THEME.ivory;
       ctx.font = `bold ${LABEL_FONT_SIZE}px ${THEME.font}`;
-      ctx.fillText(this.label, 0, top + PADDING_Y + LABEL_LINE_HEIGHT / 2);
-      if (this.subLabel !== "") {
+      if (this.subLabel === "") {
+        ctx.fillText(this.label, 0, 0);
+      } else {
+        ctx.fillText(this.label, 0, top + PADDING_Y + LABEL_LINE_HEIGHT / 2);
         ctx.fillStyle = this._disabled ? DISABLED_COLOR : SUB_LABEL_COLOR;
         ctx.font = `${SUB_LABEL_FONT_SIZE}px ${THEME.font}`;
         ctx.fillText(
@@ -2614,7 +2440,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   }
   const DEFAULT_MAX_COLUMNS = 2;
   const DEFAULT_GAP_X = 12;
-  const DEFAULT_GAP_Y = 10;
+  const DEFAULT_GAP_Y = 12;
+  const DISMISS_DURATION = 0.09;
+  const DISMISS_SLIDE_Y = 14;
   class ActionBarView extends Container {
     constructor(options) {
       super();
@@ -2636,6 +2464,14 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       __publicField(this, "buttons", []);
       /** 最近一次排版的实测内容高度（按钮总高 + 行间距）；无按钮时为 0。 */
       __publicField(this, "_contentHeight", 0);
+      __publicField(this, "hoveredKey", null);
+      __publicField(this, "pressedKey", null);
+      __publicField(this, "activePreviewKey", null);
+      __publicField(this, "actionsByKey", /* @__PURE__ */ new Map());
+      __publicField(this, "_dismissing", false);
+      __publicField(this, "_dismissElapsed", 0);
+      __publicField(this, "_dismissDuration", DISMISS_DURATION);
+      __publicField(this, "_baseY", 0);
       __publicField(this, "unsubscribes", []);
       this.turnManager = options.turnManager;
       this.availableWidth = options.width;
@@ -2644,9 +2480,84 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this.gapY = options.gapY ?? DEFAULT_GAP_Y;
       this.interactive = options.interactive ?? true;
       this.y = options.y ?? 0;
+      this._baseY = this.y;
       this.unsubscribes.push(
         this.turnManager.getEventBus().on("action:executed", () => this.refresh())
       );
+    }
+    get isDismissing() {
+      return this._dismissing;
+    }
+    hitTest(x, y) {
+      if (!this.interactive || this._dismissing) {
+        return null;
+      }
+      return super.hitTest(x, y);
+    }
+    /** 展示面板并复位任意残留收起动效与按压态。 */
+    showAt(y) {
+      this._dismissing = false;
+      this._dismissElapsed = 0;
+      this._baseY = y;
+      this.y = y;
+      this.alpha = 1;
+      this.visible = true;
+      this.interactive = true;
+    }
+    /** 点击触发后立即禁止交互、清理残留按压态并平滑收起。 */
+    dismiss(duration = DISMISS_DURATION) {
+      this.interactive = false;
+      this.clearInteractionState();
+      if (!this.visible) {
+        this._dismissing = false;
+        return;
+      }
+      if (duration <= 0) {
+        this.hideImmediate();
+        return;
+      }
+      this._baseY = this.y;
+      this._dismissElapsed = 0;
+      this._dismissDuration = duration;
+      this._dismissing = true;
+    }
+    /** 立即隐藏面板并清理所有交互态（回合切换 / 重开 / 终局用）。 */
+    hideImmediate() {
+      this._dismissing = false;
+      this._dismissElapsed = 0;
+      this.clearInteractionState();
+      this.visible = false;
+      this.interactive = false;
+      this.alpha = 1;
+    }
+    /** 推进收起动效时钟（秒）。 */
+    update(dt) {
+      if (!this._dismissing) {
+        return;
+      }
+      this._dismissElapsed += dt;
+      const progress = Math.min(1, this._dismissElapsed / Math.max(1e-3, this._dismissDuration));
+      const eased = 1 - (1 - progress) * (1 - progress);
+      this.alpha = 1 - eased;
+      this.y = this._baseY + DISMISS_SLIDE_Y * eased;
+      if (progress >= 1) {
+        this._dismissing = false;
+        this.visible = false;
+        this.alpha = 1;
+        this.y = this._baseY;
+      }
+    }
+    /** 清理按钮按压/悬停残留态与当前预览。 */
+    clearInteractionState() {
+      this.hoveredKey = null;
+      this.pressedKey = null;
+      for (const button of this.buttonsByKey.values()) {
+        button.resetInteractionState();
+      }
+      if (this.activePreviewKey !== null) {
+        this.activePreviewKey = null;
+        this.onPreview?.(null);
+      }
     }
     /** 当前排版的按钮，顺序与候选动作一致。 */
     getButtons() {
@@ -2673,39 +2584,76 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         if (!liveKeys.has(key)) {
           this.removeChild(button);
           this.buttonsByKey.delete(key);
+          this.actionsByKey.delete(key);
+          if (this.hoveredKey === key) this.hoveredKey = null;
+          if (this.pressedKey === key) this.pressedKey = null;
         }
       }
       this.buttons.length = 0;
       for (const action of actions) {
         const key = actionKey(action);
+        this.actionsByKey.set(key, action);
         let button = this.buttonsByKey.get(key);
         if (button === void 0) {
-          button = this.createButton(action);
+          button = this.createButton(key, action);
           this.buttonsByKey.set(key, button);
           this.addChild(button);
         }
         button.disabled = !enabled;
         this.buttons.push(button);
       }
+      if (!enabled) {
+        this.clearInteractionState();
+      } else {
+        this.syncPreview();
+      }
       this.layout();
     }
     /** 退订核心事件（场景销毁时调用）。 */
     dispose() {
+      this.clearInteractionState();
       for (const unsubscribe of this.unsubscribes) {
         unsubscribe();
       }
       this.unsubscribes.length = 0;
     }
-    createButton(action) {
+    createButton(key, action) {
       const formatted = formatActionButton(action);
       return new Button({
         label: formatted.label,
         subLabel: formatted.subLabel,
         color: formatted.color,
-        onPress: () => this.onPreview?.(action),
-        onRelease: () => this.onPreview?.(null),
+        onHoverEnter: () => {
+          this.hoveredKey = key;
+          this.syncPreview();
+        },
+        onHoverLeave: () => {
+          if (this.hoveredKey === key) {
+            this.hoveredKey = null;
+            this.syncPreview();
+          }
+        },
+        onPress: () => {
+          this.pressedKey = key;
+          this.syncPreview();
+        },
+        onRelease: () => {
+          if (this.pressedKey === key) {
+            this.pressedKey = null;
+            this.syncPreview();
+          }
+        },
         onTap: () => this.dispatch(action)
       });
+    }
+    syncPreview() {
+      const desiredKey = this.pressedKey ?? this.hoveredKey;
+      if (desiredKey === this.activePreviewKey) {
+        return;
+      }
+      this.activePreviewKey = desiredKey;
+      const action = desiredKey === null ? null : this.actionsByKey.get(desiredKey) ?? null;
+      this.onPreview?.(action);
     }
     /** 派发前再校验一次：只有仍处于可执行阶段、且仍是候选的动作才会提交给核心。 */
     dispatch(action) {
@@ -2715,6 +2663,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       if (!this.turnManager.getAvailableActions().some((c) => actionKey(c) === actionKey(action))) {
         return;
       }
+      this.clearInteractionState();
       this.turnManager.executeAction(action);
     }
     /** 核心当前是否接受动作提交：面板可交互、非终局，且处于动作执行阶段。 */
@@ -2775,20 +2724,31 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   const OPPONENT_PLAYER = "P2";
   const BOARD_PLAYERS = [OWN_PLAYER, OPPONENT_PLAYER];
   const OUTER_RING_OFFSET = 2;
-  const INNER_RADIUS_RATIO = 0.24;
-  const OUTER_RADIUS_RATIO = 0.4;
-  const SEAL_SIZE_RATIO = 0.062;
-  const MIN_SEAL_READABLE = 18;
+  const P1_ORBIT_SPEED = 0.38;
+  const P2_ORBIT_SPEED = -0.32;
+  const ELLIPSE_Y_SCALE = 0.42;
+  const FRONT_ORB_SIN_THRESHOLD = 0.1;
+  const BACK_ORB_DEPTH_SCALE = 0.85;
+  const FRONT_ORB_DEPTH_SCALE = 1.08;
+  const P2_TOP_BREATHING_SHIFT_RATIO = 0.055;
+  function isFrontOrbAngle(angle) {
+    return Math.sin(angle) > FRONT_ORB_SIN_THRESHOLD;
+  }
+  function orbDepthScale(angle) {
+    const t = Math.min(1, Math.max(0, (Math.sin(angle) + 1) / 2));
+    return BACK_ORB_DEPTH_SCALE + (FRONT_ORB_DEPTH_SCALE - BACK_ORB_DEPTH_SCALE) * t;
+  }
+  const INNER_RADIUS_RATIO = 0.29;
+  const MAX_INNER_RADIUS = 120;
+  const SEAL_SIZE_RATIO = 0.044;
+  const MIN_SEAL_READABLE = 14;
   const MIN_SEAL_COMPACT = 4;
   const SEAL_READABILITY_FLOOR = 0.6;
   const OPPONENT_SEAL_SCALE = 0.92;
-  const VOID_OUTLINE_ALPHA = 0.55;
   const GUIYI_RING_INK = { main: "#d8b876", light: "#ffe4a0" };
   const NODE_RING_SCALE = 1.13;
-  const NODE_RING_WIDTH_RATIO = 0.07;
-  const NODE_RING_WIDTH_MIN = 1;
+  const NODE_RING_WIDTH_RATIO = 0.048;
   const GUIYI_FLOW_PERIOD = 4.5;
-  const GUIYI_FLOW_TAIL = Math.PI * 1.5;
   const KANGJI_OVERFLOW_SCALE = 1.6;
   const AURA_FALLOFF = 0.25;
   const KANGJI_RIPPLE_SPEED = 1 / 7.5;
@@ -2799,16 +2759,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   const NODE_RING_OUTSET_RATIO = NODE_RING_SCALE + NODE_RING_WIDTH_RATIO / 2;
   const SLOT_SIDE_RATIO = 0.7;
   const BOARD_RING_CLEARANCE = 3;
-  const LEGEND_BASELINE_RATIO = 2.2;
-  const LEGEND_FONT_RATIO = 0.55;
-  const LEGEND_FONT_MIN = 11;
-  const LEGEND_OUTSET_RATIO = LEGEND_BASELINE_RATIO + LEGEND_FONT_RATIO / 2;
+  const LEGEND_BASELINE_RATIO = 2;
   const BOARD_EDGE_PADDING = 14;
-  const CANDIDATE_TINT_INNER_ALPHA = 0.5;
-  const CANDIDATE_TINT_OUTER_ALPHA = 0.72;
-  const CANDIDATE_OUTLINE_ALPHA = 0.95;
-  const CANDIDATE_OUTLINE_WIDTH_RATIO = 0.07;
-  const CANDIDATE_OUTLINE_WIDTH_MIN = 1.5;
   const CANDIDATE_GLOW_MIN_RATIO = 0.92;
   const CANDIDATE_GLOW_MAX_RATIO = 1.24;
   const CANDIDATE_SWELL_MIN_RATIO = 1;
@@ -2817,8 +2769,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   const CANDIDATE_BREATH_MIN = 0.6;
   const CANDIDATE_BREATH_MAX = 1;
   const PREVIEW_BREATH_SPEED = 3;
-  const GHOST_ALPHA = 0.85;
-  const GHOST_SCRIM_ALPHA = 0.5;
+  const GHOST_ALPHA = 0.88;
+  const GHOST_REPLACED_HALF_ALPHA = 0.25;
+  const CANDIDATE_YIN_GLEAM = "#9fd4ff";
+  const CANDIDATE_YANG_GLEAM = "#ffe08a";
   const PREVIEW_ARROW_INK = THEME.candidateLit;
   const PREVIEW_ARROW_ALPHA = 0.95;
   const PREVIEW_ARROW_WIDTH_RATIO = 0.11;
@@ -2829,14 +2783,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   const PREVIEW_ARROW_BARB_RATIO = 0.7;
   const PREVIEW_ARROW_SEAL_ANGLE_MAX = 0.85;
   const PREVIEW_ARROW_PAD_RATIO = 0.35;
-  const PREVIEW_ATTACK_TAIL_GAP_RATIO = 0.15;
-  const PREVIEW_ATTACK_OVERSHOOT_RATIO = 0.7;
-  const PREVIEW_ATTACK_WAIST_RATIO = 0.42;
-  const PREVIEW_ATTACK_WAIST_AT = 0.32;
-  const PREVIEW_ATTACK_SPEED_OFFSET_RATIO = 1.7;
-  const PREVIEW_ATTACK_FLOW_PERIOD = 1.1;
   const PREVIEW_ATTACK_HEAD_RATIO = 0.34;
-  const PREVIEW_ATTACK_SHOCK_SCALE = 1.6;
   const PREVIEW_CONVERT_VORTEX_OUTER_RATIO = 1.4;
   const PREVIEW_CONVERT_VORTEX_INNER_RATIO = 0.95;
   const PREVIEW_CONVERT_VORTEX_TURNS = 1;
@@ -2847,21 +2794,18 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   const DEFAULT_BOARD_LAYOUT = {
     centerX: 0,
     centerY: 0,
-    innerRadius: 90,
-    outerRadius: 150,
-    sealSize: 23.25,
+    p1CenterX: -60,
+    p1CenterY: 100,
+    p2CenterX: 60,
+    p2CenterY: -100,
+    innerRadius: 106,
+    outerRadius: 97.52,
+    ellipseYScale: ELLIPSE_Y_SCALE,
+    sealSize: 17,
     startAngle: -Math.PI / 2
   };
   const VOID_LEVEL = 0;
   const VOID_NODE = { yin: VOID_LEVEL, yang: VOID_LEVEL };
-  const BOARD_BG_COLOR = THEME.deep;
-  const OWN_BAND_EDGE = THEME.goldDim;
-  const OWN_RING_COLOR = THEME.gold;
-  const OPPONENT_BAND_EDGE = THEME.edge;
-  const OPPONENT_RING_COLOR = THEME.rival;
-  const RING_LABEL_ANGLE = Math.PI / 2;
-  const RING_LABEL_PADDING_X = 8;
-  const RING_LABEL_PADDING_Y = 4;
   class BoardView extends Container {
     constructor(layout = {}) {
       super();
@@ -2882,86 +2826,138 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       __publicField(this, "_clock", 0);
       /** 各节点达成归一的形成时刻（秒，键为 `${player}:${element}`），驱动光环独立起转时间。 */
       __publicField(this, "_guiYiFormedAt", /* @__PURE__ */ new Map());
-      this._layout = { ...DEFAULT_BOARD_LAYOUT, ...layout };
+      /** 刚达成归一时在太极球自身位置触发的翠金谐振光环 + 星芒涟漪计时器。 */
+      __publicField(this, "_guiYiBursts", /* @__PURE__ */ new Map());
+      /** 穿插绘制在后半圈与前半圈之间的角色立绘层回调（由 GameScene 注入）。 */
+      __publicField(this, "_characterLayerRenderer", null);
+      const base = { ...DEFAULT_BOARD_LAYOUT, ...layout };
+      const hasExplicitCenters = layout.p1CenterX !== void 0 || layout.p1CenterY !== void 0 || layout.p2CenterX !== void 0 || layout.p2CenterY !== void 0;
+      if (!hasExplicitCenters && Object.keys(layout).length > 0) {
+        const dx = Math.round(Math.max(42, base.innerRadius * 0.72));
+        const dy = Math.round(Math.max(52, (base.innerRadius + base.outerRadius) * 0.58));
+        base.p1CenterX = base.centerX - dx;
+        base.p1CenterY = base.centerY + dy;
+        base.p2CenterX = base.centerX + dx;
+        base.p2CenterY = base.centerY - dy;
+      }
+      this._layout = base;
       this._rebuild();
+    }
+    /** 注册角色立绘穿插回调（渲染顺序：后半圈能量球 -> 角色立绘 -> 前半圈能量球）。 */
+    setCharacterLayerRenderer(renderer) {
+      this._characterLayerRenderer = renderer;
+    }
+    /** 返回指定阵盘在当前表现层时钟下的公转角度偏移（P1 顺时针 +0.38·t，P2 逆时针 -0.32·t）。 */
+    getOrbitOffset(player) {
+      return player === OWN_PLAYER ? this._clock * P1_ORBIT_SPEED : this._clock * P2_ORBIT_SPEED;
+    }
+    /** 返回指定玩家五行阵的 2.5D 椭圆中心坐标。 */
+    getFormationCenter(player) {
+      return player === OWN_PLAYER ? { x: this._layout.p1CenterX, y: this._layout.p1CenterY } : { x: this._layout.p2CenterX, y: this._layout.p2CenterY };
+    }
+    /** 返回施法者入体/出体锚点坐标（P1 对齐胸前合印双手，P2 对齐胸口青蓝道核中心）。 */
+    getCasterPalm(player) {
+      const center = this.getFormationCenter(player);
+      const rx = player === OWN_PLAYER ? this._layout.innerRadius : this._layout.outerRadius;
+      const heightScale = player === OWN_PLAYER ? 2.02 : 2.3;
+      const height = Math.max(150, Math.round(rx * heightScale));
+      const frameY = center.y - height * 0.66;
+      if (player === OWN_PLAYER) {
+        const drawW2 = height * (292 / 256);
+        return { x: center.x + drawW2 * 0.04, y: frameY + height * 0.322 - 2 };
+      }
+      const drawW = height * (249 / 256);
+      return { x: center.x - drawW * 0.084, y: frameY + height * 0.325 - 2 };
+    }
+    /** 归元进度图例基线 y 坐标（P1 阵底外沿，供 GameScene 决策图例共用）。 */
+    get legendY() {
+      return this._layout.p1CenterY + this._layout.innerRadius * this._layout.ellipseYScale + this._layout.sealSize * LEGEND_BASELINE_RATIO;
     }
     /** 当前生效的极坐标布局参数（快照副本）。 */
     get layout() {
       return { ...this._layout };
     }
     /**
-     * 推进表现层时钟（秒）：驱动归一 / 亢极的流动与候选弧的同相位慢呼吸。
+     * 推进表现层时钟（秒）：驱动双阵缓慢公转、归一 / 亢极的流动与候选弧的同相位慢呼吸，
+     * 并实时重建主印、槽位与连线的 2.5D 投影坐标。
      * 命名不叫 `update`——那个名字已被双盘快照投影占用（LLD §4.1）。
      */
     tick(dt) {
       this._clock += dt;
+      for (const [key, burst] of this._guiYiBursts) {
+        burst.elapsed += dt;
+        if (burst.elapsed >= burst.duration) {
+          this._guiYiBursts.delete(key);
+        }
+      }
       const speed = this._preview === null ? 1 : PREVIEW_BREATH_SPEED;
       this._breathPhase = (this._breathPhase + dt * speed / CANDIDATE_BREATH_PERIOD) % 1;
+      this._rebuild();
     }
     /**
-     * 按视口自适应：内外环半径与主印半径按短边等比缩放，盘心落在可用区域里。
-     *
-     * 预留的不只是主印本身：票 02 之后主印外还有归一金环与亢极元素外溢，只按主印预留就会让它们压到
-     * 相邻主印、盘外顶到操作栏或结果条。两套避让口径各司其职：
-     *
-     * 1. **环间距**按 `NODE_RING_OUTSET_RATIO` 预留：金环是实线，压不得。跨环直接推外环半径
-     *    （内环主印的环外沿 + 外环主印的环外沿 + 间隙）；同环不相交则由另外两个更大的下限兼管——
-     *    内环半径既不小于按短边算的值，也不小于可读性下限对应的值，两者都已远大于同环所需，
-     *    故不再单列一条同环公式（单列的那条永远取不到 max，会是死代码）。
-     * 2. **盘面外沿**按**最坏情况**预留：上下各留到标记最外缘（底部含归元图例），免得亢极外溢或图例
-     *    越出内容边界。元素外溢那圈是渐隐到 0 的柔光，与相邻主印交叠只读成更亮的一层晕，交叠本身
-     *    不算失败，故**不**拿它约束环间距（那会把主印压得看不清）——但盘外没有邻盘可交叠，越界就没得
-     *    让，故外沿仍按满额预留。只有对方盘真的没有节点级标记时才按金环外沿收（省下的高度归主印）。
-     * 3. **主印下限** `MIN_SEAL_READABLE`：高度宽裕时不再往小缩（再小鱼身上的等级就读不出来）；
-     *    装不下时按比例让位给避让，但不低于 `MIN_SEAL_READABLE * SEAL_READABILITY_FLOOR`——
-     *    再小就改不叫法盘了，宁可让外溢稍稍越界。
-     *
-     * 横向不另设约束：外环半径按短边比例算出，恒小于半宽（环带之外的部分才可能越界），
-     * 故外环最外两枚主印的本体不会越出视口——测得到才写，写不到就是死代码。
-     *
-     * `bounds` 是原生胶囊与操作区之间的内容边界（`GameScene.layoutBoard` 传入）；没传就按视口短边缩放。
+     * 按视口自适应：左下角己方阵（P1）与右上角天道阵（P2）呈 2.5D 斜向对峙布局。
+     * 椭圆半径与主印半径按视口短边等比缩放，纵向阵心距随可用高度伸缩，
+     * 确保同阵与跨阵金环不相交、且双阵外溢与归元图例均落在内容边界内。
      */
     resize(width, height, bounds) {
       const span = Math.min(width, height);
       const available = bounds === void 0 ? height : Math.max(100, bounds.bottom - bounds.top);
       const top = bounds?.top ?? 0;
-      const minInner = available < 244 ? Math.min(40, Math.max(30, (available - 80) / 3.3)) : 40;
+      const minInner = available < 244 ? Math.min(40, Math.max(22, (available - 60) / 4.2)) : 40;
       const floor = available < 244 ? MIN_SEAL_COMPACT : MIN_SEAL_READABLE;
       const sealFloor = floor * SEAL_READABILITY_FLOOR;
       const markOut = this._elements.some(
         (entry) => entry.player === OPPONENT_PLAYER && (entry.isGuiYi || entry.isKangJi)
       ) ? NODE_AURA_OUTSET_RATIO : NODE_RING_OUTSET_RATIO;
       const dimensions = (size) => {
-        const seal = Math.max(sealFloor, size * SEAL_SIZE_RATIO);
-        const inner = Math.max(minInner, size * INNER_RADIUS_RATIO);
-        const outer = Math.max(
-          size * OUTER_RADIUS_RATIO,
-          inner + seal * NODE_RING_OUTSET_RATIO * (1 + OPPONENT_SEAL_SCALE) + BOARD_RING_CLEARANCE
+        const widthSize = Math.min(size, span);
+        const seal = Math.max(sealFloor, widthSize * SEAL_SIZE_RATIO);
+        const edgeClearance = seal * NODE_AURA_OUTSET_RATIO + 8;
+        const maxInnerByWidth = Math.max(minInner, width / 2 - 18 - edgeClearance);
+        const inner = Math.max(
+          minInner,
+          Math.min(MAX_INNER_RADIUS, maxInnerByWidth, widthSize * INNER_RADIUS_RATIO),
+          seal * 3.28
         );
-        const topEdge = outer + seal * OPPONENT_SEAL_SCALE * markOut;
-        const bottomEdge = outer + seal * LEGEND_OUTSET_RATIO;
+        const outer = Math.max(inner * OPPONENT_SEAL_SCALE, seal * OPPONENT_SEAL_SCALE * 3.28);
+        const maxDx = Math.max(0, width / 2 - inner - edgeClearance);
+        const dx = Math.min(maxDx, Math.max(18, widthSize * 0.18));
+        const dy = Math.max(inner * 0.78 + seal * 0.62 + BOARD_RING_CLEARANCE, size * 0.305);
+        const topEdge = dy + outer * ELLIPSE_Y_SCALE + seal * OPPONENT_SEAL_SCALE * markOut;
+        const bottomEdge = dy + inner * ELLIPSE_Y_SCALE + seal * NODE_AURA_OUTSET_RATIO;
         return {
           seal,
           inner,
           outer,
+          dx,
+          dy,
           height: topEdge + bottomEdge + BOARD_EDGE_PADDING * 2
         };
       };
       let low = 0;
-      let high = span;
-      for (let i = 0; i < 20; i++) {
+      let high = Math.max(span, available);
+      for (let i = 0; i < 24; i++) {
         const mid = (low + high) / 2;
         if (dimensions(mid).height <= available) low = mid;
         else high = mid;
       }
       const fitted = dimensions(low);
+      const centerX = width / 2;
+      const centerY = bounds === void 0 ? height / 2 : top + Math.max(fitted.height, available) / 2;
+      const p2ShiftY = Math.round(height * P2_TOP_BREATHING_SHIFT_RATIO);
+      const maxP2Shift = Math.max(0, fitted.dy - Math.max(12, fitted.outer * ELLIPSE_Y_SCALE * 0.5));
+      const clampedP2ShiftY = Math.min(p2ShiftY, maxP2Shift);
       this._layout = {
         ...this._layout,
-        centerX: width / 2,
-        // 盘心落在可用区域里：装得下就居中（bounds === undefined 时严格为视口中点）。
-        centerY: bounds === void 0 ? height / 2 : top + Math.max(fitted.height, available) / 2,
+        centerX,
+        centerY,
+        p1CenterX: centerX - fitted.dx,
+        p1CenterY: centerY + fitted.dy,
+        p2CenterX: centerX + fitted.dx,
+        p2CenterY: centerY - fitted.dy + clampedP2ShiftY,
         innerRadius: fitted.inner,
         outerRadius: fitted.outer,
+        ellipseYScale: ELLIPSE_Y_SCALE,
         sealSize: fitted.seal
       };
       this._rebuild();
@@ -2977,6 +2973,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     /** 十条连线：五条内环相生边 + 五条跨环径向线。 */
     get connections() {
       return this._connections;
+    }
+    /** 按玩家与五行取主印实时投影视图（含实时公转角与 2.5D 坐标）；未知玩家 / 元素抛错。 */
+    getElementPos(player, element) {
+      return this._elementView(player, element);
     }
     /** 按玩家、主印与极性取一个槽位的投影视图；未知玩家 / 元素 / 极性抛错。 */
     getSlot(player, element, polarity) {
@@ -3066,6 +3066,20 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     /** 清空各节点归一形成时刻（重开对局或全盘重置时调用）。 */
     resetGuiYiTimes() {
       this._guiYiFormedAt.clear();
+      this._guiYiBursts.clear();
+    }
+    /** 在刚达成归一的太极球自身位置触发翠金谐振光环 + 微弱星芒涟漪。 */
+    triggerGuiYiCelebration(player, element, duration = 0.85) {
+      this._guiYiBursts.set(`${player}:${element}`, {
+        elapsed: 0,
+        duration: Math.max(0.1, duration)
+      });
+    }
+    /** 查询指定节点归一谐振光环的剩余强度（0..1）；未激活时返回 0。 */
+    getGuiYiCelebration(player, element) {
+      const burst = this._guiYiBursts.get(`${player}:${element}`);
+      if (burst === void 0 || burst.duration <= 0) return 0;
+      return Math.max(0, Math.min(1, 1 - burst.elapsed / burst.duration));
     }
     /** 查询指定节点达成归一的形成时刻（秒）；未达成归一返回 undefined。 */
     getGuiYiFormedAt(player, element) {
@@ -3082,15 +3096,17 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this._slots.length = 0;
       this._connections.length = 0;
       const ring = buildGenerationRing();
+      const yScale = this._layout.ellipseYScale;
       for (const player of BOARD_PLAYERS) {
+        const center = this.getFormationCenter(player);
         const radius = player === OWN_PLAYER ? this._layout.innerRadius : this._layout.outerRadius;
         const sealSize = player === OWN_PLAYER ? this._layout.sealSize : this._layout.sealSize * OPPONENT_SEAL_SCALE;
         ring.forEach((element, index) => {
           const rayIndex = player === OWN_PLAYER ? index : (index - OUTER_RING_OFFSET + WUXING_COUNT) % WUXING_COUNT;
-          const angle = this._layout.startAngle + rayIndex * RING_STEP;
+          const angle = this._layout.startAngle + rayIndex * RING_STEP + this.getOrbitOffset(player);
           const node = this._boards[player]?.[element] ?? VOID_NODE;
-          const x = this._layout.centerX + radius * Math.cos(angle);
-          const y = this._layout.centerY + radius * Math.sin(angle);
+          const x = center.x + radius * Math.cos(angle);
+          const y = center.y + radius * yScale * Math.sin(angle);
           const view = {
             player,
             element,
@@ -3180,55 +3196,79 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         isKangJi: element.isKangJi
       };
     }
-    /** 先画环带与主印，再叠归一 / 亢极柔光，最后画候选弧、幽灵态与预览箭头（都压在最上层）。 */
-    renderSelf(ctx) {
-      this._drawEngraving(ctx);
-      this._drawRingBands(ctx);
-      this._drawSeals(ctx);
-      this._drawNodeMarks(ctx);
-      this._drawCandidateMarks(ctx);
-      this._drawGhost(ctx);
-      this._drawPreviewArrow(ctx);
-      this._drawConvertVortex(ctx);
-      this._drawRingLabels(ctx);
-    }
-    /** Quiet backing and one ownership guide per ring; decoration does not encode state. */
-    _drawEngraving(ctx) {
-      ctx.save();
-      ctx.fillStyle = "rgba(8,27,34,0.72)";
-      ctx.beginPath();
-      ctx.arc(
-        this._layout.centerX,
-        this._layout.centerY,
-        this._layout.outerRadius + this._layout.sealSize * NODE_RING_OUTSET_RATIO,
-        0,
-        Math.PI * 2
+    /** 按前后半圈拆分主印：后半圈（`sin(angle) <= 0.1`）垫在角色立绘后方。 */
+    getBackElements(player) {
+      return this._elements.filter(
+        (entry) => (player === void 0 || entry.player === player) && !isFrontOrbAngle(entry.angle)
       );
-      ctx.fill();
-      ctx.restore();
     }
-    _drawRingBands(ctx) {
-      for (const [radius, color, dash] of [
-        [this._layout.innerRadius, OWN_BAND_EDGE, []],
-        [this._layout.outerRadius, OPPONENT_BAND_EDGE, [5, 5]]
-      ]) {
+    /** 按前后半圈拆分主印：前半圈（`sin(angle) > 0.1`）压在角色立绘前方。 */
+    getFrontElements(player) {
+      return this._elements.filter(
+        (entry) => (player === void 0 || entry.player === player) && isFrontOrbAngle(entry.angle)
+      );
+    }
+    /** 绘制后半圈（径向气场底晕 + `sin(angle) <= 0.1` 太极能量球与节点层）。 */
+    renderBackHalf(ctx, player) {
+      this._drawEngraving(ctx, player);
+      const back = this.getBackElements(player);
+      this._drawSealsFor(ctx, back);
+      this._drawNodeMarksFor(ctx, back);
+      this._drawCandidateMarksFor(ctx, back);
+      this._drawGhostFor(ctx, back);
+      this._drawConvertVortexFor(ctx, back);
+    }
+    /** 绘制前半圈（`sin(angle) > 0.1` 太极能量球与节点层 + 预览路径与结果浮标）。 */
+    renderFrontHalf(ctx, player) {
+      const front = this.getFrontElements(player);
+      this._drawSealsFor(ctx, front);
+      this._drawNodeMarksFor(ctx, front);
+      this._drawCandidateMarksFor(ctx, front);
+      this._drawGhostFor(ctx, front);
+      this._drawConvertVortexFor(ctx, front);
+      if (player === void 0 || player === OWN_PLAYER) {
+        this._drawPreviewArrow(ctx);
+        this._drawPreviewResultOverlays(ctx);
+      }
+    }
+    /** 2.5D 穿插顺序：后半圈能量球 -> 角色立绘 -> 前半圈能量球。 */
+    renderSelf(ctx) {
+      this.renderBackHalf(ctx);
+      this._characterLayerRenderer?.(ctx);
+      this.renderFrontHalf(ctx);
+    }
+    /** 极淡无边径向气场底晕托底：去除硬边圆圈与中线，做视觉减法。 */
+    _drawEngraving(ctx, player) {
+      const targets = player === void 0 ? BOARD_PLAYERS : [player];
+      for (const owner of targets) {
+        const center = this.getFormationCenter(owner);
+        const rx = owner === OWN_PLAYER ? this._layout.innerRadius : this._layout.outerRadius;
+        const seal = owner === OWN_PLAYER ? this._layout.sealSize : this._layout.sealSize * OPPONENT_SEAL_SCALE;
+        const radius = rx + seal * NODE_AURA_OUTSET_RATIO;
+        const auraColor = owner === OWN_PLAYER ? THEME.jade : THEME.rival;
         ctx.save();
+        if (typeof ctx.createRadialGradient === "function") {
+          const grad = ctx.createRadialGradient(center.x, center.y, 0, center.x, center.y, radius);
+          grad.addColorStop(0, withAlpha(auraColor, 0.14));
+          grad.addColorStop(0.52, withAlpha(auraColor, 0.055));
+          grad.addColorStop(0.84, withAlpha(THEME.deep, 0.025));
+          grad.addColorStop(1, withAlpha(THEME.deep, 0));
+          ctx.fillStyle = grad;
+        } else {
+          ctx.fillStyle = withAlpha(auraColor, 0.08);
+        }
         ctx.beginPath();
-        ctx.arc(this._layout.centerX, this._layout.centerY, radius, 0, Math.PI * 2);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1;
-        ctx.setLineDash([...dash]);
-        ctx.stroke();
+        ctx.arc(center.x, center.y, radius, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       }
     }
     /**
      * 归一 = 主印外一圈金环 + 沿环流动的金色高光；亢极 = 再叠元素色外溢（ADR 0018，票 02 修订）：
-     * 中性、内外两盘一视同仁；环半径与外溢尺度按各自主印半径等比缩放。
-     * 旋转流光与亢极外溢采用各节点自达成归一以来的独立时钟，相位自然错开。
+     * 中性、双阵一视同仁；环半径与外溢尺度按各自主印半径等比缩放。
      */
-    _drawNodeMarks(ctx) {
-      for (const entry of this._elements) {
+    _drawNodeMarksFor(ctx, elements) {
+      for (const entry of elements) {
         const key = `${entry.player}:${entry.element}`;
         const formedAt = this._guiYiFormedAt.get(key) ?? this._clock;
         const nodeTime = Math.max(0, this._clock - formedAt);
@@ -3241,36 +3281,90 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           nodeMarkLayers(entry),
           nodeTime
         );
+        const burst = this._guiYiBursts.get(key);
+        if (burst !== void 0) {
+          drawGuiYiCelebrationBurst(
+            ctx,
+            entry.x,
+            entry.y,
+            entry.sealSize,
+            Math.min(1, burst.elapsed / Math.max(0.01, burst.duration))
+          );
+        }
       }
     }
+    _orbScaleFor(entry) {
+      const depthScale = orbDepthScale(entry.angle);
+      const isCandidate = this._candidates.some(
+        (candidate) => candidate.player === entry.player && candidate.element === entry.element
+      );
+      const candidateScale = isCandidate ? CANDIDATE_SWELL_MIN_RATIO + (CANDIDATE_SWELL_MAX_RATIO - CANDIDATE_SWELL_MIN_RATIO) * breathWave(this._breathPhase) : 1;
+      return depthScale * candidateScale;
+    }
+    _orbTransformFor(entry, ring) {
+      return getOrbVisualTransform(entry.yin, entry.yang, this._clock, ring.indexOf(entry.element));
+    }
     /**
-     * 决策期的候选落点标记（票 03，rev）：每个候选把「会变的那半身」整片点亮，
-     * 所有候选共用同一个呼吸节拍（不逐节点闪动）。与票 02 的节点级常驻流动区分开：
-     * 元素色 vs 金、半边 vs 整圈、慢呼吸 vs 流动。
+     * 决策期的候选落点标记（票 03，rev）：沿会变的那半身轮廓绘制随节拍呼吸的通透描边流光与轻微柔光，
+     * 与太极能量球共用同一套局部实时变换（浮沉 / 呼吸 / 旋转 / 深度缩放）。
      */
-    _drawCandidateMarks(ctx) {
+    _drawCandidateMarksFor(ctx, elements) {
+      const ring = buildGenerationRing();
+      const visibleKeys = new Set(elements.map((entry) => `${entry.player}:${entry.element}`));
       for (const candidate of this._candidates) {
+        if (!visibleKeys.has(`${candidate.player}:${candidate.element}`)) continue;
         const seal = this._elementView(candidate.player, candidate.element);
-        drawCandidateMark(ctx, seal.x, seal.y, seal.sealSize, candidate.polarity, this._breathPhase);
+        drawCandidateMark(
+          ctx,
+          seal.x,
+          seal.y,
+          seal.sealSize,
+          candidate.polarity,
+          this._breathPhase,
+          seal.element,
+          {
+            transform: this._orbTransformFor(seal, ring),
+            scale: this._orbScaleFor(seal),
+            clock: this._clock
+          }
+        );
       }
     }
     /**
-     * 按住预览的目标侧幽灵态（票 04）：只画**真的会变**的那几侧结算后的形态。
-     * 未变的半身一概不碰（否则升级 / 降级之外的半身也会被洗一层）。
+     * 按住预览的目标侧幽灵态（票 04）：只画**真的会变**的那几侧结算后的形态，
+     * 与太极能量球共用同一套局部实时变换。
      */
-    _drawGhost(ctx) {
+    _drawGhostFor(ctx, elements) {
       const ghost = this._preview?.ghost;
       if (ghost === null || ghost === void 0) return;
-      const seal = this._elementView(ghost.player, ghost.element);
+      const match = elements.find(
+        (entry) => entry.player === ghost.player && entry.element === ghost.element
+      );
+      if (match === void 0) return;
+      const ring = buildGenerationRing();
+      const transform = this._orbTransformFor(match, ring);
+      const orbScale = this._orbScaleFor(match);
       const before = this._boards[ghost.player]?.[ghost.element] ?? VOID_NODE;
       for (const polarity of [Polarity.YIN, Polarity.YANG]) {
         const after = polarity === Polarity.YIN ? ghost.yin : ghost.yang;
         const prev = polarity === Polarity.YIN ? before.yin : before.yang;
         if (after === prev) continue;
-        drawGhostHalf(ctx, seal.x, seal.y, seal.sealSize, seal.element, polarity, after);
+        drawGhostHalf(
+          ctx,
+          match.x,
+          match.y,
+          match.sealSize,
+          match.element,
+          polarity,
+          after,
+          this._clock,
+          transform,
+          orbScale,
+          this._breathPhase
+        );
       }
     }
-    /** 按住预览的路径箭头（票 04）：化 / 强化 = 内环顺时针弧箭，破 / 强破 = 跨环径向箭。 */
+    /** 按住预览的路径箭头（票 04）：化 / 强化 = 己阵顺时针椭圆弧箭，破 / 强破 = 跨阵贯穿突刺。 */
     _drawPreviewArrow(ctx) {
       if (this._preview === null) return;
       const width = Math.max(
@@ -3287,12 +3381,14 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         }
       }
     }
-    /** 内环相生弧箭：沿内环顺时针扫到相生目标，箭尖指向环序的下一个节点。 */
+    /** 己阵相生椭圆弧箭：沿 P1 2.5D 椭圆顺时针扫到相生目标，箭尖指向环序的下一个节点。 */
     _drawGenerationArrow(ctx, line, width, head) {
-      const { centerX, centerY } = this._layout;
-      const radius = this._layout.innerRadius + this._layout.sealSize * PREVIEW_ARROW_RING_OFFSET;
-      const startAngle = Math.atan2(line.y1 - centerY, line.x1 - centerX);
-      const endAngle = Math.atan2(line.y2 - centerY, line.x2 - centerX);
+      const p1Center = this.getFormationCenter(OWN_PLAYER);
+      const rx = this._layout.innerRadius + this._layout.sealSize * PREVIEW_ARROW_RING_OFFSET;
+      const yScale = this._layout.ellipseYScale;
+      const ry = rx * yScale;
+      const startAngle = Math.atan2((line.y1 - p1Center.y) / yScale, line.x1 - p1Center.x);
+      const endAngle = Math.atan2((line.y2 - p1Center.y) / yScale, line.x2 - p1Center.x);
       const sweep = ((endAngle - startAngle) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
       const halfSealAngle = Math.asin(
         Math.min(
@@ -3304,118 +3400,183 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       const from = startAngle + pad;
       const to = startAngle + sweep - pad;
       if (to <= from) return;
+      const steps = 24;
       ctx.save();
       ctx.strokeStyle = withAlpha(PREVIEW_ARROW_INK, PREVIEW_ARROW_ALPHA);
       ctx.lineWidth = width;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.arc(centerX, centerY, radius, from, to);
+      for (let index = 0; index <= steps; index += 1) {
+        const angle = from + (to - from) * index / steps;
+        const px = p1Center.x + rx * Math.cos(angle);
+        const py = p1Center.y + ry * Math.sin(angle);
+        if (index === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
       ctx.stroke();
-      const tipX = centerX + radius * Math.cos(to);
-      const tipY = centerY + radius * Math.sin(to);
-      drawArrowHead(ctx, tipX, tipY, -Math.sin(to), Math.cos(to), head);
+      const tipX = p1Center.x + rx * Math.cos(to);
+      const tipY = p1Center.y + ry * Math.sin(to);
+      const tx = -rx * Math.sin(to);
+      const ty = ry * Math.cos(to);
+      const tLen = Math.hypot(tx, ty) || 1;
+      drawArrowHead(ctx, tipX, tipY, tx / tLen, ty / tLen, head);
       ctx.restore();
     }
     /**
-     * 相克的贯穿突刺（票 04 rev3，用户选定 B 方案）：一枚能量尖锥从本阵主印外沿刺向敌节点，
-     * 尖端穿出敌印；两侧拉出速度线，落点处有向外扩的冲击波，尖端有能量头。不是一条平直线。
+     * 攻击预览目标光晕：取消跨阵紫色直线激光，仅在敌方目标节点保留柔和呼吸外晕。
      */
     _drawAttackThrust(ctx, line) {
-      const dx = line.x2 - line.x1;
-      const dy = line.y2 - line.y1;
-      const length = Math.hypot(dx, dy);
-      if (length === 0) return;
-      const ux = dx / length;
-      const uy = dy / length;
-      const nx = -uy;
-      const ny = ux;
-      const sealSize = this._layout.sealSize;
-      const targetSeal = sealSize * OPPONENT_SEAL_SCALE;
-      const tail = sealSize * (1 + PREVIEW_ATTACK_TAIL_GAP_RATIO);
-      const tipDistance = length + targetSeal + sealSize * PREVIEW_ATTACK_OVERSHOOT_RATIO;
-      if (tipDistance <= tail) return;
-      const tailX = line.x1 + ux * tail;
-      const tailY = line.y1 + uy * tail;
-      const tipX = line.x1 + ux * tipDistance;
-      const tipY = line.y1 + uy * tipDistance;
-      const waistDistance = tail + (tipDistance - tail) * PREVIEW_ATTACK_WAIST_AT;
-      const waistX = line.x1 + ux * waistDistance;
-      const waistY = line.y1 + uy * waistDistance;
-      const waist = sealSize * PREVIEW_ATTACK_WAIST_RATIO;
-      const progress = this._clock / PREVIEW_ATTACK_FLOW_PERIOD % 1;
+      const ring = buildGenerationRing();
+      const targetEntry = this._elements.find(
+        (entry) => entry.player === OPPONENT_PLAYER && entry.element === line.to
+      );
+      const transform = targetEntry === void 0 ? IDENTITY_ORB_TRANSFORM : this._orbTransformFor(targetEntry, ring);
+      const depthScale = targetEntry === void 0 ? 1 : orbDepthScale(targetEntry.angle);
+      const targetSeal = (targetEntry?.sealSize ?? this._layout.sealSize * OPPONENT_SEAL_SCALE) * depthScale * transform.breath;
+      const cx = (targetEntry?.x ?? line.x2) + transform.dx;
+      const cy = (targetEntry?.y ?? line.y2) + transform.dy;
+      const wave = breathWave(this._breathPhase);
+      const haloRadius = targetSeal * (CANDIDATE_GLOW_MIN_RATIO + (CANDIDATE_GLOW_MAX_RATIO - CANDIDATE_GLOW_MIN_RATIO) * wave);
       ctx.save();
-      const body = ctx.createLinearGradient(tailX, tailY, tipX, tipY);
-      body.addColorStop(0, withAlpha(THEME.candidateDeep, 0.05));
-      body.addColorStop(0.45, withAlpha(THEME.candidate, 0.6));
-      body.addColorStop(1, withAlpha("#ffffff", 0.98));
-      ctx.fillStyle = body;
+      ctx.globalCompositeOperation = "lighter";
+      if (typeof ctx.createRadialGradient === "function") {
+        const glow = ctx.createRadialGradient(cx, cy, targetSeal * 0.45, cx, cy, haloRadius);
+        glow.addColorStop(0, withAlpha(THEME.candidateLit, 0.36 * (0.65 + 0.35 * wave)));
+        glow.addColorStop(0.55, withAlpha(THEME.candidate, 0.2 * (0.65 + 0.35 * wave)));
+        glow.addColorStop(1, withAlpha(THEME.candidate, 0));
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(cx, cy, haloRadius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = withAlpha(THEME.candidateLit, 0.45 + 0.25 * wave);
+      ctx.lineWidth = Math.max(1.1, targetSeal * 0.06);
       ctx.beginPath();
-      ctx.moveTo(tailX, tailY);
-      ctx.lineTo(waistX + nx * waist, waistY + ny * waist);
-      ctx.lineTo(tipX, tipY);
-      ctx.lineTo(waistX - nx * waist, waistY - ny * waist);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(THEME.candidateLit, 0.5);
-      ctx.lineWidth = Math.max(1, sealSize * 0.05);
-      ctx.lineCap = "round";
-      for (const side of [-1, 1]) {
-        for (const [a, b] of [
-          [0.3, 0.95],
-          [0.15, 0.7]
-        ]) {
-          const s0 = tail + (tipDistance - tail) * a * (0.6 + 0.4 * progress);
-          const s1 = tail + (tipDistance - tail) * b * (0.6 + 0.4 * progress);
-          const offset = waist * PREVIEW_ATTACK_SPEED_OFFSET_RATIO * side;
-          ctx.beginPath();
-          ctx.moveTo(line.x1 + ux * s0 + nx * offset, line.y1 + uy * s0 + ny * offset);
-          ctx.lineTo(line.x1 + ux * s1 + nx * offset, line.y1 + uy * s1 + ny * offset);
+      ctx.arc(cx, cy, targetSeal * (1.06 + 0.1 * wave), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    /** 在对应的源消耗节点与最终目标节点上方绘制「-1 消耗」微缩光效及「+1/+2/-1/-2」浮动圆角角标。 */
+    _drawPreviewResultOverlays(ctx) {
+      const preview = this._preview;
+      if (preview === null) return;
+      const ring = buildGenerationRing();
+      const steadyWave = 0.65 + 0.35 * breathWave(this._breathPhase);
+      const sourceConsume = preview.sourceConsume;
+      if (sourceConsume !== void 0 && sourceConsume !== null) {
+        const seal = this._elements.find(
+          (entry) => entry.player === sourceConsume.player && entry.element === sourceConsume.element
+        );
+        if (seal !== void 0) {
+          const transform = this._orbTransformFor(seal, ring);
+          const orbScale = this._orbScaleFor(seal);
+          const depthScale = orbDepthScale(seal.angle);
+          const depthRadius = seal.sealSize * depthScale;
+          const cx = seal.x + transform.dx;
+          const cy = seal.y + transform.dy;
+          const isYin = sourceConsume.polarity === Polarity.YIN;
+          ctx.save();
+          enterOrbLocalSpace(ctx, seal.x, seal.y, transform, orbScale);
+          if (!isYin) ctx.rotate(Math.PI);
+          ctx.globalAlpha *= steadyWave;
+          if (typeof ctx.createRadialGradient === "function") {
+            ctx.save();
+            traceYinFishLocal(ctx, seal.sealSize);
+            ctx.clip();
+            const sideX = -seal.sealSize * 0.32;
+            const glow = ctx.createRadialGradient(
+              sideX,
+              0,
+              seal.sealSize * 0.1,
+              sideX,
+              0,
+              seal.sealSize
+            );
+            glow.addColorStop(0, "rgba(246, 173, 85, 0.34)");
+            glow.addColorStop(1, "rgba(246, 173, 85, 0)");
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(0, 0, seal.sealSize, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+          traceYinFishLocal(ctx, seal.sealSize);
+          ctx.strokeStyle = "#f6ad55";
+          ctx.lineWidth = Math.max(1.8, seal.sealSize * 0.09);
+          ctx.lineJoin = "round";
           ctx.stroke();
+          ctx.restore();
+          drawOrbPreviewPill(
+            ctx,
+            cx,
+            cy - depthRadius - Math.round(14 * depthScale),
+            "-1 消耗",
+            "consume"
+          );
         }
       }
-      ctx.strokeStyle = withAlpha(THEME.candidateLit, 0.7 * (1 - progress));
-      ctx.lineWidth = Math.max(1.2, sealSize * 0.09);
-      ctx.beginPath();
-      ctx.arc(
-        line.x2,
-        line.y2,
-        targetSeal * (0.7 + progress * PREVIEW_ATTACK_SHOCK_SCALE),
-        0,
-        Math.PI * 2
-      );
-      ctx.stroke();
-      const headRadius = sealSize * PREVIEW_ATTACK_HEAD_RATIO;
-      const glow = ctx.createRadialGradient(tipX, tipY, 0, tipX, tipY, headRadius);
-      glow.addColorStop(0, withAlpha("#ffffff", 0.95));
-      glow.addColorStop(0.5, withAlpha(THEME.candidateLit, 0.55));
-      glow.addColorStop(1, withAlpha(THEME.candidate, 0));
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(tipX, tipY, headRadius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      const targetBadge = preview.targetBadge;
+      if (targetBadge !== void 0 && targetBadge !== null && targetBadge.delta !== 0) {
+        const seal = this._elements.find(
+          (entry) => entry.player === targetBadge.player && entry.element === targetBadge.element
+        );
+        if (seal !== void 0) {
+          const transform = this._orbTransformFor(seal, ring);
+          const orbScale = this._orbScaleFor(seal);
+          const depthScale = orbDepthScale(seal.angle);
+          const depthRadius = seal.sealSize * depthScale;
+          const ringRadius = seal.sealSize * orbScale * transform.breath;
+          const cx = seal.x + transform.dx;
+          const cy = seal.y + transform.dy;
+          const isGain = targetBadge.delta > 0;
+          const ringColor = isGain ? targetBadge.delta >= 2 ? "#ffd875" : "#80d6ba" : "#ff6b6b";
+          ctx.save();
+          ctx.globalAlpha *= steadyWave;
+          ctx.strokeStyle = ringColor;
+          ctx.lineWidth = Math.max(1.8, ringRadius * 0.11);
+          ctx.beginPath();
+          ctx.arc(cx, cy, ringRadius * (1.14 + 0.04 * steadyWave), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          const label = isGain ? `+${targetBadge.delta}` : String(targetBadge.delta);
+          drawOrbPreviewPill(
+            ctx,
+            cx,
+            cy - depthRadius - Math.round(15 * depthScale),
+            label,
+            isGain ? "gain" : "damage"
+          );
+        }
+      }
     }
     /**
      * 调息的内部流转（票 04 rev3，用户选定 B 方案漩涡）：一股能量从当前点亮侧（大半径）
      * 螺旋一卷卷到对侧（小半径），拖一条渐隐的尾——「转化」是卷进节点里，不是横线也不是半环。
      */
-    _drawConvertVortex(ctx) {
+    _drawConvertVortexFor(ctx, elements) {
       const convert = this._preview?.convert;
       if (convert === null || convert === void 0) return;
-      const seal = this._elementView(convert.player, convert.element);
+      const seal = elements.find(
+        (entry) => entry.player === convert.player && entry.element === convert.element
+      );
+      if (seal === void 0) return;
+      const ring = buildGenerationRing();
+      const transform = this._orbTransformFor(seal, ring);
+      const cx = seal.x + transform.dx;
+      const cy = seal.y + transform.dy;
       const fromRight = convert.from === Polarity.YANG;
-      const sourceAngle = fromRight ? 0 : Math.PI;
-      const targetAngle = fromRight ? Math.PI : Math.PI * 2;
+      const sourceAngle = (fromRight ? 0 : Math.PI) + transform.rotation;
+      const targetAngle = (fromRight ? Math.PI : Math.PI * 2) + transform.rotation;
       const sweep = targetAngle - sourceAngle + Math.PI * 2 * PREVIEW_CONVERT_VORTEX_TURNS;
-      const outer = seal.sealSize * PREVIEW_CONVERT_VORTEX_OUTER_RATIO;
-      const inner = seal.sealSize * PREVIEW_CONVERT_VORTEX_INNER_RATIO;
+      const outer = seal.sealSize * transform.breath * PREVIEW_CONVERT_VORTEX_OUTER_RATIO;
+      const inner = seal.sealSize * transform.breath * PREVIEW_CONVERT_VORTEX_INNER_RATIO;
       const width = Math.max(PREVIEW_ARROW_WIDTH_MIN, seal.sealSize * PREVIEW_CONVERT_WIDTH_RATIO);
       const progress = this._clock / PREVIEW_CONVERT_FLOW_PERIOD % 1;
       const samples = PREVIEW_CONVERT_SAMPLES;
       const pointAt = (s) => {
         const angle = sourceAngle + sweep * s;
         const radius = outer + (inner - outer) * s;
-        return { x: seal.x + radius * Math.cos(angle), y: seal.y + radius * Math.sin(angle) };
+        return { x: cx + radius * Math.cos(angle), y: cy + radius * Math.sin(angle) };
       };
       ctx.save();
       ctx.lineCap = "round";
@@ -3462,16 +3623,17 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       ctx.fill();
       ctx.restore();
     }
-    /** Each node owns two independent fish. Element labels sit radially outside each ring's readable silhouette. */
-    _drawSeals(ctx) {
+    /** Each node draws a pure 12-state Taiji energy orb without floating element labels. */
+    _drawSealsFor(ctx, elements) {
       const ring = buildGenerationRing();
-      for (const entry of this._elements) {
+      const ghost = this._preview?.ghost;
+      for (const entry of elements) {
         const radius = entry.sealSize;
-        const isInner = entry.player === OWN_PLAYER;
-        const dir = isInner ? -1 : 1;
-        const offset = Math.max(7, radius * 0.55);
-        const labelX = entry.x + dir * Math.cos(entry.angle) * (radius + offset);
-        const labelY = entry.y + dir * Math.sin(entry.angle) * (radius + offset);
+        const orbScale = this._orbScaleFor(entry);
+        const halfAlphas = ghost !== null && ghost !== void 0 && ghost.player === entry.player && ghost.element === entry.element ? {
+          yin: ghost.yin !== entry.yin ? GHOST_REPLACED_HALF_ALPHA : 1,
+          yang: ghost.yang !== entry.yang ? GHOST_REPLACED_HALF_ALPHA : 1
+        } : void 0;
         ctx.save();
         drawTaijiEnergyOrb(
           ctx,
@@ -3482,75 +3644,12 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           entry.yang,
           entry.element,
           this._clock,
-          ring.indexOf(entry.element)
+          ring.indexOf(entry.element),
+          orbScale,
+          halfAlphas
         );
-        ctx.fillStyle = THEME.ivory;
-        ctx.font = `bold ${Math.round(Math.max(11, radius * 0.5))}px ${THEME.font}`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(WUXING_PALETTE[entry.element].name, labelX, labelY);
         ctx.restore();
       }
-    }
-    /** 环归属标签：把「己」「敌」钉在各自的环带上（主印之间的正下方空位）。 */
-    _drawRingLabels(ctx) {
-      this._drawRingLabel(ctx, this._layout.innerRadius, "你", OWN_BAND_EDGE, OWN_RING_COLOR, 0.55);
-      this._drawRingLabel(
-        ctx,
-        this._layout.outerRadius,
-        "天道",
-        OPPONENT_BAND_EDGE,
-        OPPONENT_RING_COLOR,
-        0.55
-      );
-      this._drawGuiYuanLegend(ctx);
-    }
-    /**
-     * 归元进度图例：盘下方一行「己 x/5」「敌 y/5」，颜色与各自环带对应。
-     * 不放环带上：内环主印之间的空位只有 ~44px，放得下「己」一个字却放不下带数量的胶囊。
-     */
-    _drawGuiYuanLegend(ctx) {
-      const fontSize = Math.round(
-        Math.max(LEGEND_FONT_MIN, this._layout.sealSize * LEGEND_FONT_RATIO)
-      );
-      const y = this._layout.centerY + this._layout.outerRadius + this._layout.sealSize * LEGEND_BASELINE_RATIO;
-      const gap = Math.max(76, this._layout.sealSize * 4.4);
-      ctx.save();
-      ctx.font = `bold ${String(fontSize)}px ${THEME.font}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = OWN_RING_COLOR;
-      ctx.fillText(
-        `你 ${String(this._countGuiYi(OWN_PLAYER))}/${String(WUXING_COUNT)}`,
-        this._layout.centerX - gap,
-        y
-      );
-      ctx.fillStyle = OPPONENT_RING_COLOR;
-      ctx.fillText(
-        `天道 ${String(this._countGuiYi(OPPONENT_PLAYER))}/${String(WUXING_COUNT)}`,
-        this._layout.centerX + gap,
-        y
-      );
-      ctx.restore();
-    }
-    /** 一个环归属标签：实心胶囊 + 文案，压在环带上（环带本身是半透明，胶囊保证文字读得清）。 */
-    _drawRingLabel(ctx, radius, text, edge, textColor, fontRatio) {
-      const x = this._layout.centerX + radius * Math.cos(RING_LABEL_ANGLE);
-      const y = this._layout.centerY + radius * Math.sin(RING_LABEL_ANGLE);
-      const fontSize = Math.round(Math.max(9, this._layout.sealSize * fontRatio));
-      const width = Math.ceil(estimateTextWidth(text, fontSize)) + RING_LABEL_PADDING_X * 2;
-      const height = fontSize + RING_LABEL_PADDING_Y * 2;
-      ctx.save();
-      drawPill(ctx, x - width / 2, y - height / 2, width, height, height / 2, BOARD_BG_COLOR, edge);
-      ctx.fillStyle = textColor;
-      ctx.font = `bold ${String(fontSize)}px ${THEME.font}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(text, x, y + 1);
-      ctx.restore();
-    }
-    _countGuiYi(player) {
-      return this._elements.filter((entry) => entry.player === player && entry.isGuiYi).length;
     }
   }
   function nodeMarkLayers(element) {
@@ -3560,39 +3659,32 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   }
   function drawNodeMark(ctx, x, y, sealSize, element, layers, time) {
     if (layers === 0) return;
-    const width = Math.max(NODE_RING_WIDTH_MIN, sealSize * NODE_RING_WIDTH_RATIO);
-    const radius = sealSize * NODE_RING_SCALE;
     if (layers === 2) {
       const ink = WUXING_PALETTE[element];
       drawSoftAura(ctx, x, y, sealSize, ink, 0.85, KANGJI_OVERFLOW_SCALE, time);
       drawOverflowRipples(ctx, x, y, sealSize, ink, time);
     }
-    drawRing(ctx, x, y, radius, GUIYI_RING_INK.main, width);
-    drawRingFlow(ctx, x, y, radius, width, GUIYI_RING_INK.light, time);
+    drawGuiYiGlow(ctx, x, y, sealSize, time);
   }
-  function drawRing(ctx, x, y, radius, color, lineWidth) {
+  function drawGuiYiGlow(ctx, x, y, sealSize, time) {
+    const phase = time / GUIYI_FLOW_PERIOD % 1 * Math.PI * 2;
+    const focusX = x + Math.cos(phase) * sealSize * 0.18;
+    const focusY = y + Math.sin(phase) * sealSize * 0.18;
+    const outer = sealSize * NODE_RING_OUTSET_RATIO;
     ctx.save();
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = lineWidth;
-    ctx.stroke();
-    ctx.restore();
-  }
-  function drawRingFlow(ctx, x, y, radius, lineWidth, color, time) {
-    const head = -Math.PI / 2 + time / GUIYI_FLOW_PERIOD % 1 * Math.PI * 2;
-    const steps = 48;
-    ctx.save();
-    for (let index = 0; index < steps; index += 1) {
-      const t = index / steps;
-      const a0 = head - GUIYI_FLOW_TAIL * t;
-      const a1 = head - GUIYI_FLOW_TAIL * ((index + 1) / steps);
-      ctx.beginPath();
-      ctx.arc(x, y, radius, a1, a0);
-      ctx.strokeStyle = withAlpha(color, (1 - t) ** 2 * 0.6);
-      ctx.lineWidth = lineWidth * (1.6 - t * 0.6);
-      ctx.stroke();
+    ctx.globalCompositeOperation = "lighter";
+    if (typeof ctx.createRadialGradient === "function") {
+      const grad = ctx.createRadialGradient(focusX, focusY, sealSize * 0.35, x, y, outer);
+      grad.addColorStop(0, withAlpha(GUIYI_RING_INK.light, 0.44));
+      grad.addColorStop(0.58, withAlpha(GUIYI_RING_INK.main, 0.24));
+      grad.addColorStop(1, withAlpha(GUIYI_RING_INK.main, 0));
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = withAlpha(GUIYI_RING_INK.main, 0.24);
     }
+    ctx.beginPath();
+    ctx.arc(x, y, outer, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
   function drawSoftAura(ctx, x, y, sealSize, ink, strength, scale, time) {
@@ -3634,19 +3726,6 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
     ctx.restore();
   }
-  function drawPill(ctx, x, y, width, height, radius, fill, stroke) {
-    ctx.beginPath();
-    if (typeof ctx.roundRect === "function") {
-      ctx.roundRect(x, y, width, height, radius);
-    } else {
-      ctx.rect(x, y, width, height);
-    }
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
   function withAlpha(hex, alpha) {
     const value = Number.parseInt(hex.slice(1), 16);
     const red = value >> 16 & 255;
@@ -3654,103 +3733,50 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     const blue = value & 255;
     return `rgba(${String(red)}, ${String(green)}, ${String(blue)}, ${String(alpha)})`;
   }
-  function drawYinYangFish(ctx, x, y, radius, polarity, level, element) {
-    const yin = polarity === Polarity.YIN;
-    const palette = WUXING_PALETTE[element];
+  function drawGuiYiCelebrationBurst(ctx, x, y, sealSize, progress) {
+    const p = Math.min(1, Math.max(0, progress));
+    const ease = 1 - (1 - p) * (1 - p);
+    const fade = Math.sin(p * Math.PI);
+    if (fade <= 0.01) return;
     ctx.save();
-    traceFishHalf(ctx, x, y, radius, polarity);
-    if (level === 2 || level === -1) ctx.clip();
-    if (level !== 0) {
-      if (level === 2) {
-        const core = ctx.createRadialGradient(
-          x,
-          y + (yin ? 1 : -1) * radius / 2,
-          0,
-          x,
-          y + (yin ? 1 : -1) * radius / 2,
-          radius * 1.5
-        );
-        core.addColorStop(0, palette.light);
-        core.addColorStop(0.45, palette.light);
-        core.addColorStop(1, palette.main);
-        ctx.fillStyle = core;
-        ctx.shadowColor = palette.main;
-        ctx.shadowBlur = 7;
-      } else {
-        ctx.fillStyle = level === -1 ? palette.dark : palette.main;
-      }
-      ctx.fill();
-    }
-    ctx.strokeStyle = level === 0 ? withAlpha(palette.main, VOID_OUTLINE_ALPHA) : level === -1 ? palette.dark : level === 1 ? palette.main : palette.light;
-    ctx.lineWidth = level === 2 ? 2.2 : level === 0 ? 1.4 : 1;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-    const eyeY = y + (yin ? 1 : -1) * radius / 2;
+    ctx.globalCompositeOperation = "lighter";
+    const ringR = sealSize * (0.95 + ease * 1.15);
+    ctx.globalAlpha = fade * 0.72;
+    ctx.strokeStyle = "#5ce6b8";
+    ctx.lineWidth = Math.max(2, sealSize * 0.14 * (1 - p * 0.45));
     ctx.beginPath();
-    ctx.arc(x, eyeY, Math.max(2, radius * 0.13), 0, Math.PI * 2);
-    ctx.fillStyle = yin ? "#112129" : "#e5eee4";
-    ctx.fill();
-    if (level === -1) {
-      const side = yin ? -1 : 1;
+    ctx.arc(x, y, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = fade * 0.9;
+    ctx.strokeStyle = "#ffe99e";
+    ctx.lineWidth = Math.max(1.1, sealSize * 0.06 * (1 - p * 0.35));
+    ctx.beginPath();
+    ctx.arc(x, y, ringR * 0.96, 0, Math.PI * 2);
+    ctx.stroke();
+    const rippleR = sealSize * (0.8 + ease * 1.55);
+    ctx.globalAlpha = fade * 0.42;
+    ctx.strokeStyle = "#b9ffdf";
+    ctx.lineWidth = Math.max(0.85, sealSize * 0.032);
+    ctx.beginPath();
+    ctx.arc(x, y, rippleR, 0, Math.PI * 2);
+    ctx.stroke();
+    const starArm = sealSize * 0.16 * (1 - p * 0.45);
+    ctx.globalAlpha = fade * 0.65;
+    ctx.strokeStyle = "#fff7d1";
+    ctx.lineWidth = Math.max(1, sealSize * 0.04);
+    for (let k = 0; k < 6; k += 1) {
+      const ang = k * (Math.PI / 3) + p * 0.55;
+      const sx = x + Math.cos(ang) * rippleR;
+      const sy = y + Math.sin(ang) * rippleR;
       ctx.beginPath();
-      ctx.moveTo(x + side * radius * 0.62, y - radius * 0.48);
-      ctx.lineTo(x + side * radius * 0.36, y - radius * 0.1);
-      ctx.lineTo(x + side * radius * 0.6, y + radius * 0.04);
-      ctx.lineTo(x + side * radius * 0.72, y + radius * 0.48);
-      ctx.strokeStyle = "#0b1d24";
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-    }
-    if (level === 2) {
-      const sx = x + (yin ? -1 : 1) * radius * 0.66;
-      ctx.beginPath();
-      ctx.moveTo(sx - 2, y - 2);
-      ctx.lineTo(sx + 2, y + 2);
-      ctx.moveTo(sx + 2, y - 2);
-      ctx.lineTo(sx - 2, y + 2);
-      ctx.strokeStyle = palette.light;
-      ctx.lineWidth = 1.5;
+      ctx.moveTo(sx - starArm, sy);
+      ctx.lineTo(sx + starArm, sy);
+      ctx.moveTo(sx, sy - starArm);
+      ctx.lineTo(sx, sy + starArm);
       ctx.stroke();
     }
     ctx.restore();
   }
-  const ENERGY_ORB_PALETTE = {
-    [WuXing.WOOD]: {
-      yin: "#145c48",
-      yinRim: "#2da882",
-      yang: "#98f5be",
-      yangRim: "#d9ffea",
-      glow: "#4fd18b"
-    },
-    [WuXing.FIRE]: {
-      yin: "#6b1d2f",
-      yinRim: "#c94b5e",
-      yang: "#ffb36b",
-      yangRim: "#ffe8c2",
-      glow: "#f26d5b"
-    },
-    [WuXing.EARTH]: {
-      yin: "#5e3c16",
-      yinRim: "#b88235",
-      yang: "#ffe07a",
-      yangRim: "#fff5cc",
-      glow: "#d9a74a"
-    },
-    [WuXing.METAL]: {
-      yin: "#394b63",
-      yinRim: "#7f9bbd",
-      yang: "#fff2c6",
-      yangRim: "#ffffff",
-      glow: "#e6d8ad"
-    },
-    [WuXing.WATER]: {
-      yin: "#163d73",
-      yinRim: "#3e88db",
-      yang: "#9ee8ff",
-      yangRim: "#e0f8ff",
-      glow: "#5ca8e6"
-    }
-  };
   function drawRadialOrbGlow(ctx, x, y, radius, color) {
     if (typeof ctx.createRadialGradient !== "function") return;
     const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
@@ -3791,9 +3817,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       }
       ctx.restore();
       traceYinFishLocal(ctx, radius);
-      ctx.strokeStyle = "rgba(170, 192, 222, 0.24)";
+      ctx.strokeStyle = "rgba(180, 202, 232, 0.42)";
       ctx.globalAlpha = 0.85 + 0.15 * pulse;
-      ctx.lineWidth = Math.max(0.85, radius * 0.03);
+      ctx.lineWidth = Math.max(1, radius * 0.04);
       ctx.stroke();
       ctx.restore();
       return;
@@ -3875,22 +3901,49 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         }
         ctx.restore();
         traceYinFishLocal(ctx, radius);
-        ctx.strokeStyle = isYin ? "rgba(120, 132, 162, 0.45)" : "rgba(175, 184, 196, 0.48)";
-        ctx.lineWidth = Math.max(0.85, radius * 0.032);
+        ctx.strokeStyle = isYin ? "rgba(162, 178, 212, 0.86)" : "rgba(212, 222, 236, 0.88)";
+        ctx.lineWidth = Math.max(1.1, radius * 0.05);
         ctx.stroke();
+        ctx.save();
+        traceYinFishLocal(ctx, radius);
+        ctx.clip();
+        ctx.beginPath();
+        for (let i = 0; i < pc.poly.length; i += 1) {
+          const [px, py] = pc.poly[i];
+          if (i === 0) ctx.moveTo(px * radius, py * radius);
+          else ctx.lineTo(px * radius, py * radius);
+        }
+        ctx.closePath();
+        ctx.strokeStyle = isYin ? "rgba(176, 192, 224, 0.82)" : "rgba(220, 230, 242, 0.86)";
+        ctx.lineWidth = Math.max(1, radius * 0.045);
+        ctx.stroke();
+        ctx.restore();
         ctx.restore();
       }
       for (let k = 0; k < 3; k += 1) {
         const ph = (clock * 0.65 + k * 0.333) % 1;
+        const fade = Math.sin(ph * Math.PI);
+        if (fade <= 0.01) continue;
         const px = -radius * (0.22 + k * 0.22);
         const py = (k === 0 ? -radius * 0.05 : radius * 0.35) + ph * radius * 0.75;
-        const sz = Math.max(1.4, radius * 0.11 * (1 - ph * 0.6));
+        const sz = Math.max(1.8, radius * 0.14 * (1 - ph * 0.4));
+        const moteColor = isYin ? "#6c7794" : "#a8b0bc";
         ctx.save();
-        ctx.translate(px, py);
-        ctx.rotate(k * 1.3 + ph * 3);
-        ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.8;
-        ctx.fillStyle = isYin ? "#6c7794" : "#a8b0bc";
-        ctx.fillRect(-sz * 0.7, -sz * 0.45, sz * 1.4, sz * 0.9);
+        ctx.globalAlpha = fade * 0.72;
+        if (typeof ctx.createRadialGradient === "function") {
+          const mg = ctx.createRadialGradient(px, py, 0, px, py, sz * 1.4);
+          mg.addColorStop(0, moteColor);
+          mg.addColorStop(1, "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = mg;
+          ctx.beginPath();
+          ctx.arc(px, py, sz * 1.4, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = moteColor;
+          ctx.beginPath();
+          ctx.arc(px, py, sz * 0.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       }
       ctx.restore();
@@ -3901,8 +3954,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     if (typeof ctx.createRadialGradient === "function") {
       const g = ctx.createRadialGradient(0, eyeY, radius * 0.06, 0, 0, radius * 1.15);
       if (lv === 1) {
-        g.addColorStop(0, withAlpha(baseColor, isYin ? 0.8 : 0.47));
-        g.addColorStop(0.65, isYin ? withAlpha(rimColor, 0.27) : withAlpha(baseColor, 0.18));
+        g.addColorStop(0, withAlpha(baseColor, isYin ? 0.88 : 0.47));
+        g.addColorStop(0.65, isYin ? withAlpha(rimColor, 0.38) : withAlpha(baseColor, 0.18));
         g.addColorStop(1, "rgba(0,0,0,0)");
       } else {
         g.addColorStop(0, withAlpha(isYin ? rimColor : baseColor, isYin ? 0.67 : 0.62));
@@ -3917,65 +3970,130 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     if (lv === 2) {
       const eyeR = radius * 0.16;
       ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = 0.48;
-      drawRadialOrbGlow(ctx, 0, eyeY, eyeR * 2.4, rimColor);
-      ctx.globalAlpha = 0.84;
+      ctx.globalAlpha = 0.34;
+      drawRadialOrbGlow(ctx, 0, eyeY, eyeR * 1.7, rimColor);
+      ctx.globalCompositeOperation = "source-over";
+      ctx.globalAlpha = 0.92;
       ctx.fillStyle = isYin ? "#cfefff" : "#ffefc4";
       ctx.beginPath();
-      ctx.arc(0, eyeY, eyeR * 0.88, 0, Math.PI * 2);
+      ctx.arc(0, eyeY, eyeR * 0.86, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = "rgba(16, 22, 38, 0.75)";
+      ctx.lineWidth = Math.max(0.75, radius * 0.028);
+      ctx.stroke();
     }
     ctx.restore();
     ctx.save();
     traceYinFishLocal(ctx, radius);
+    ctx.strokeStyle = "rgba(16, 22, 38, 0.78)";
+    ctx.lineWidth = Math.max(1.15, radius * 0.055);
+    ctx.lineJoin = "round";
+    ctx.stroke();
     ctx.strokeStyle = rimColor;
-    ctx.globalAlpha = lv === 2 ? 0.38 : 0.3;
-    ctx.lineWidth = Math.max(0.9, radius * 0.035);
+    ctx.globalAlpha = lv === 2 ? 0.55 : 0.42;
+    ctx.lineWidth = Math.max(0.8, radius * 0.032);
     ctx.stroke();
     ctx.restore();
     ctx.restore();
   }
-  function drawTaijiEnergyOrb(ctx, x, y, radius, yin, yang, element, clock, indexOffset) {
-    const pal = ENERGY_ORB_PALETTE[element];
+  const IDENTITY_ORB_TRANSFORM = {
+    dx: 0,
+    dy: 0,
+    breath: 1,
+    rotation: 0,
+    pulse: 0.5
+  };
+  function getOrbVisualTransform(yin, yang, clock, indexOffset) {
     const maxLv = Math.max(yin, yang);
     const pulse = 0.5 + 0.5 * Math.sin(clock * 2.6 + indexOffset * 1.4);
+    if (maxLv < 1) {
+      return {
+        dx: 0,
+        dy: 0,
+        breath: 1,
+        rotation: 0,
+        pulse
+      };
+    }
     const tremor = yin === 2 && yang === 2 ? Math.sin(clock * 28) * 0.45 : 0;
-    const hoverY = maxLv >= 1 ? Math.sin(clock * 2 + indexOffset * 1.7) * 1.3 : 0;
-    const breath = maxLv >= 1 ? 1 + Math.sin(clock * 2.6 + indexOffset * 1.4) * (maxLv === 2 ? 0.065 : 0.04) : 1;
+    const hoverY = Math.sin(clock * 2 + indexOffset * 1.7) * 1.3;
+    const breath = 1 + Math.sin(clock * 2.6 + indexOffset * 1.4) * (maxLv === 2 ? 0.065 : 0.04);
+    const spinSpeed = yin === 2 && yang === 2 ? 1.65 : maxLv === 2 ? 1.15 : 0.65;
+    return {
+      dx: tremor,
+      dy: hoverY - tremor * 0.6,
+      breath,
+      rotation: clock * spinSpeed + indexOffset * 1.25,
+      pulse
+    };
+  }
+  function enterOrbLocalSpace(ctx, x, y, transform, orbScale, includeBreathAndRotation = true) {
+    ctx.translate(x + transform.dx, y + transform.dy);
+    if (orbScale !== 1) ctx.scale(orbScale, orbScale);
+    if (includeBreathAndRotation) {
+      if (transform.breath !== 1) ctx.scale(transform.breath, transform.breath);
+      if (transform.rotation !== 0) ctx.rotate(transform.rotation);
+    }
+  }
+  function drawTaijiEnergyOrb(ctx, x, y, radius, yin, yang, element, clock, indexOffset, orbScale = 1, halfAlphas) {
+    const pal = ENERGY_ORB_PALETTE[element];
+    const maxLv = Math.max(yin, yang);
+    const transform = getOrbVisualTransform(yin, yang, clock, indexOffset);
     ctx.beginPath();
     ctx.arc(x, y, radius, -Math.PI / 2, Math.PI / 2, true);
     ctx.arc(x, y, radius, -Math.PI / 2, Math.PI / 2, false);
     ctx.beginPath();
     ctx.save();
-    ctx.translate(x + tremor, y + hoverY - tremor * 0.6);
+    enterOrbLocalSpace(ctx, x, y, transform, orbScale, false);
     if (maxLv >= 1) {
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = maxLv === 2 ? 0.16 + 0.12 * pulse : 0.09 + 0.07 * pulse;
-      const gr = radius * (maxLv === 2 ? 1.75 + 0.25 * pulse : 1.38 + 0.16 * pulse);
+      ctx.globalAlpha = maxLv === 2 ? 0.13 + 0.07 * transform.pulse : 0.07 + 0.04 * transform.pulse;
+      const gr = radius * (maxLv === 2 ? 1.34 + 0.1 * transform.pulse : 1.18 + 0.06 * transform.pulse);
       drawRadialOrbGlow(ctx, 0, 0, gr, pal.glow);
       ctx.restore();
-      ctx.scale(breath, breath);
-      const spinSpeed = yin === 2 && yang === 2 ? 1.65 : maxLv === 2 ? 1.15 : 0.65;
-      ctx.rotate(clock * spinSpeed + indexOffset * 1.25);
+      if (transform.breath !== 1) ctx.scale(transform.breath, transform.breath);
+      if (transform.rotation !== 0) ctx.rotate(transform.rotation);
     }
-    drawEnergyFishHalf(ctx, radius, true, yin, element, clock, pulse);
-    drawEnergyFishHalf(ctx, radius, false, yang, element, clock, pulse);
+    const drawHalf = (isYin, lv, alpha) => {
+      if (alpha < 1) {
+        ctx.save();
+        ctx.globalAlpha *= alpha;
+        drawEnergyFishHalf(ctx, radius, isYin, lv, element, clock, transform.pulse);
+        ctx.restore();
+      } else {
+        drawEnergyFishHalf(ctx, radius, isYin, lv, element, clock, transform.pulse);
+      }
+    };
+    drawHalf(true, yin, halfAlphas?.yin ?? 1);
+    drawHalf(false, yang, halfAlphas?.yang ?? 1);
+    if (maxLv >= 1) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(14, 20, 36, 0.82)";
+      ctx.lineWidth = Math.max(1.3, radius * 0.065);
+      ctx.stroke();
+      ctx.strokeStyle = withAlpha(pal.glow, 0.52);
+      ctx.lineWidth = Math.max(0.8, radius * 0.03);
+      ctx.stroke();
+      ctx.restore();
+    }
     if (yin === 2 && yang === 2) {
       const warnPulse = 0.5 + 0.5 * Math.sin(clock * 5.2);
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha = 0.16 + 0.14 * warnPulse;
-      const wr = radius * (1.55 + 0.18 * warnPulse);
+      ctx.globalAlpha = 0.14 + 0.1 * warnPulse;
+      const wr = radius * (1.32 + 0.1 * warnPulse);
       drawRadialOrbGlow(ctx, 0, 0, wr, "#ff6842");
       for (let k = 0; k < 8; k += 1) {
         const phase = (clock * 0.85 + k * 0.125) % 1;
         const ang = k * (Math.PI * 2 / 8) + Math.sin(clock * 1.5 + k) * 0.25;
-        const dist = radius * (0.85 + phase * 0.58);
+        const dist = radius * (0.85 + phase * 0.36);
         const px = Math.cos(ang) * dist;
-        const py = Math.sin(ang) * dist - phase * radius * 0.18;
-        const ms = radius * (0.26 * (1 - phase * 0.65));
-        ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.72;
+        const py = Math.sin(ang) * dist - phase * radius * 0.14;
+        const ms = radius * (0.18 * (1 - phase * 0.6));
+        ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.68;
         drawRadialOrbGlow(ctx, px, py, ms, "#ff6842");
       }
       ctx.restore();
@@ -3994,36 +4112,83 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   function connectionKey(kind, from) {
     return `${kind}:${from}`;
   }
-  function drawCandidateMark(ctx, x, y, sealSize, polarity, phase) {
+  function drawCandidateMark(ctx, x, y, sealSize, polarity, phase, element = WuXing.WOOD, options) {
     const wave = breathWave(phase);
     const alpha = candidateBreathAlpha(phase);
-    const glowOuter = sealSize * (CANDIDATE_GLOW_MIN_RATIO + (CANDIDATE_GLOW_MAX_RATIO - CANDIDATE_GLOW_MIN_RATIO) * wave);
-    const swell = CANDIDATE_SWELL_MIN_RATIO + (CANDIDATE_SWELL_MAX_RATIO - CANDIDATE_SWELL_MIN_RATIO) * wave;
+    const palette = WUXING_PALETTE[element];
+    const yin = polarity === Polarity.YIN;
+    const polarityGlow = yin ? CANDIDATE_YIN_GLEAM : CANDIDATE_YANG_GLEAM;
+    const transform = options?.transform ?? IDENTITY_ORB_TRANSFORM;
+    const orbScale = options?.scale ?? 1;
+    const clock = options?.clock ?? 0;
     ctx.save();
+    enterOrbLocalSpace(ctx, x, y, transform, orbScale);
+    if (!yin) ctx.rotate(Math.PI);
+    ctx.globalCompositeOperation = "lighter";
     ctx.globalAlpha = alpha;
-    traceFishHalf(ctx, x, y, sealSize * swell, polarity);
-    ctx.clip();
-    const tint = ctx.createRadialGradient(x, y, sealSize * 0.1, x, y, glowOuter);
-    tint.addColorStop(0, withAlpha(THEME.candidate, CANDIDATE_TINT_INNER_ALPHA));
-    tint.addColorStop(1, withAlpha(THEME.candidateDeep, CANDIDATE_TINT_OUTER_ALPHA));
-    ctx.fillStyle = tint;
-    ctx.fill();
-    ctx.strokeStyle = withAlpha(THEME.candidateLit, CANDIDATE_OUTLINE_ALPHA);
-    ctx.lineWidth = Math.max(CANDIDATE_OUTLINE_WIDTH_MIN, sealSize * CANDIDATE_OUTLINE_WIDTH_RATIO) * swell;
+    if (typeof ctx.createRadialGradient === "function") {
+      const glowOuter = sealSize * (CANDIDATE_GLOW_MIN_RATIO + (CANDIDATE_GLOW_MAX_RATIO - CANDIDATE_GLOW_MIN_RATIO) * wave);
+      ctx.save();
+      traceYinFishLocal(ctx, sealSize);
+      ctx.clip();
+      const glow = ctx.createRadialGradient(
+        -sealSize * 0.25,
+        -sealSize * 0.25,
+        sealSize * 0.08,
+        0,
+        0,
+        glowOuter
+      );
+      glow.addColorStop(0, withAlpha(polarityGlow, 0.2 + 0.12 * wave));
+      glow.addColorStop(0.55, withAlpha(palette.light, 0.12 + 0.08 * wave));
+      glow.addColorStop(1, withAlpha(palette.main, 0));
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, glowOuter, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    traceYinFishLocal(ctx, sealSize);
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = withAlpha(palette.light, 0.34 + 0.18 * wave);
+    ctx.lineWidth = Math.max(2, sealSize * 0.11);
+    ctx.stroke();
+    ctx.strokeStyle = withAlpha(polarityGlow, 0.62 + 0.3 * wave);
+    ctx.lineWidth = Math.max(1.1, sealSize * 0.048);
+    ctx.stroke();
+    const flowProgress = (clock * 0.75 + (yin ? 0 : 0.5)) % 1;
+    const flowSpan = Math.PI * 0.32;
+    const flowCenter = -Math.PI / 2 - Math.PI * (0.16 + 0.68 * flowProgress);
+    ctx.beginPath();
+    ctx.arc(0, 0, sealSize, flowCenter + flowSpan * 0.5, flowCenter - flowSpan * 0.5, true);
+    ctx.strokeStyle = withAlpha("#ffffff", 0.45 + 0.35 * wave);
+    ctx.lineWidth = Math.max(1.2, sealSize * 0.055);
+    ctx.lineCap = "round";
     ctx.stroke();
     ctx.restore();
   }
-  function drawGhostHalf(ctx, x, y, radius, element, polarity, level) {
+  function drawGhostHalf(ctx, x, y, radius, element, polarity, level, clock = 0, transform = IDENTITY_ORB_TRANSFORM, orbScale = 1, breathPhase = 0) {
+    const isYin = polarity === Polarity.YIN;
+    const wave = breathWave(breathPhase);
+    const ghostAlpha = GHOST_ALPHA * (0.72 + 0.28 * wave);
+    const pal = ENERGY_ORB_PALETTE[element];
+    const rimColor = level === -1 ? "#ff9494" : isYin ? pal.yinRim : pal.yangRim;
     ctx.save();
-    traceFishHalf(ctx, x, y, radius, polarity);
-    ctx.clip();
-    ctx.globalAlpha = GHOST_SCRIM_ALPHA;
-    ctx.fillStyle = THEME.ink;
-    ctx.fill();
+    enterOrbLocalSpace(ctx, x, y, transform, orbScale);
+    ctx.save();
+    ctx.globalAlpha *= ghostAlpha;
+    drawEnergyFishHalf(ctx, radius, isYin, level, element, clock, transform.pulse);
     ctx.restore();
     ctx.save();
-    ctx.globalAlpha = GHOST_ALPHA;
-    drawYinYangFish(ctx, x, y, radius, polarity, level, element);
+    if (!isYin) ctx.rotate(Math.PI);
+    traceYinFishLocal(ctx, radius);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha *= 0.42 + 0.38 * wave;
+    ctx.strokeStyle = rimColor;
+    ctx.lineWidth = Math.max(1.2, radius * 0.065);
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    ctx.restore();
     ctx.restore();
   }
   function drawArrowHead(ctx, tipX, tipY, dirX, dirY, size) {
@@ -4036,14 +4201,34 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     ctx.lineTo(tipX - dirX * size - normalX * barbs, tipY - dirY * size - normalY * barbs);
     ctx.stroke();
   }
-  function traceFishHalf(ctx, x, y, radius, polarity) {
-    const yin = polarity === Polarity.YIN;
+  function drawOrbPreviewPill(ctx, centerX, centerY, label, tone) {
+    const fontSize = tone === "consume" ? 11 : 12;
+    const textW = estimateTextWidth(label, fontSize);
+    const width = Math.max(tone === "consume" ? 50 : 28, Math.ceil(textW + 14));
+    const height = 19;
+    const x = Math.round(centerX - width / 2);
+    const y = Math.round(centerY - height / 2);
+    const fill = tone === "gain" ? "rgba(10, 34, 30, 0.92)" : tone === "consume" ? "rgba(42, 22, 12, 0.92)" : "rgba(44, 14, 18, 0.92)";
+    const stroke = tone === "gain" ? "#80d6ba" : tone === "consume" ? "#f6ad55" : "#ff6b6b";
+    const textColor = tone === "gain" ? "#b8ffe6" : tone === "consume" ? "#fbd38d" : "#ff9e9e";
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(x, y - radius);
-    ctx.arc(x, y, radius, -Math.PI / 2, Math.PI / 2, yin);
-    ctx.arc(x, y + radius / 2, radius / 2, Math.PI / 2, -Math.PI / 2, true);
-    ctx.arc(x, y - radius / 2, radius / 2, Math.PI / 2, -Math.PI / 2);
-    ctx.closePath();
+    if (typeof ctx.roundRect === "function") {
+      ctx.roundRect(x, y, width, height, height / 2);
+    } else {
+      ctx.rect(x, y, width, height);
+    }
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `bold ${fontSize}px ${THEME.font}`;
+    ctx.fillStyle = textColor;
+    ctx.fillText(label, centerX, y + height / 2 + 0.5);
+    ctx.restore();
   }
   function breathWave(phase) {
     return (1 - Math.cos(phase * Math.PI * 2)) / 2;
@@ -4127,7 +4312,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     return player === "P1" ? "P2" : "P1";
   }
   const PREVIEW_RESOLVER = new ActionResolver();
-  function resolvePreviewGhost(action, state) {
+  function resolvePreviewOutcome(action, state) {
+    const nextState = PREVIEW_RESOLVER.resolve(state, action).nextState;
     const target = resolveCandidateTarget(action, {
       tianGan: state.currentTianGan,
       boards: {
@@ -4136,14 +4322,17 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       }
     });
     if (target === null) {
-      return null;
+      return { ghost: null, nextState };
     }
     const before = state.players[target.player].board[target.element];
-    const after = PREVIEW_RESOLVER.resolve(state, action).nextState.players[target.player].board[target.element];
+    const after = nextState.players[target.player].board[target.element];
     if (after.yin === before.yin && after.yang === before.yang) {
-      return null;
+      return { ghost: null, nextState };
     }
-    return { player: target.player, element: target.element, before, after };
+    return {
+      ghost: { player: target.player, element: target.element, before, after },
+      nextState
+    };
   }
   const CHARACTER_ATLAS_SIZE = { width: 1254, height: 1254 };
   const P1_HD_ATLAS_PATH = "assets/p1_hd_atlas.png";
@@ -4185,7 +4374,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
   };
   function resolveHdAnimRow(state) {
-    if (state === "cast" || state === "celebrate" || state === "win") return "cast";
+    if (state === "cast" || state === "win") return "cast";
     if (state === "attack") return "attack";
     if (state === "burst") return "burst";
     if (state === "hurt" || state === "lose") return "hurt";
@@ -4199,7 +4388,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     const col = Math.max(0, Math.min(HD_ATLAS_COLUMNS - 1, rawCol));
     const sx = col * atlas.cellWidth;
     const sy = row * atlas.cellHeight;
-    const scale = Math.min((frameWidth - 4) / atlas.cellWidth, (frameHeight - 6) / atlas.cellHeight);
+    const scale = Math.min(frameWidth / atlas.cellWidth, frameHeight / atlas.cellHeight);
     const width = atlas.cellWidth * scale;
     const height = atlas.cellHeight * scale;
     const hoverY = player === "P2" && state === "idle" ? Math.sin(tick * 0.05) * 2.5 : 0;
@@ -4210,7 +4399,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       atlas.cellWidth,
       atlas.cellHeight,
       frameX + (frameWidth - width) / 2 + (motion?.x ?? 0),
-      frameY + frameHeight - 4 - height + (motion?.y ?? hoverY),
+      frameY + frameHeight - 2 - height + (motion?.y ?? hoverY),
       width,
       height
     );
@@ -4270,33 +4459,409 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       height
     );
   }
-  const AVATAR_WIDTH = 88;
-  const AVATAR_HEIGHT = 112;
+  function drawSoftGlow(ctx, x, y, radius, color, alpha, whiteCore = true) {
+    if (typeof ctx.createRadialGradient !== "function" || radius <= 0) return;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    g.addColorStop(0, whiteCore ? "#ffffff" : color);
+    g.addColorStop(0.28, color);
+    g.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  function lerpHexColor(hexA, hexB, t) {
+    const clamped = Math.max(0, Math.min(1, t));
+    const parse = (hex) => {
+      const clean = hex.startsWith("#") ? hex.slice(1) : hex;
+      if (clean.length !== 6) return [255, 255, 255];
+      return [
+        Number.parseInt(clean.slice(0, 2), 16) || 0,
+        Number.parseInt(clean.slice(2, 4), 16) || 0,
+        Number.parseInt(clean.slice(4, 6), 16) || 0
+      ];
+    };
+    const [r1, g1, b1] = parse(hexA);
+    const [r2, g2, b2] = parse(hexB);
+    const r = Math.round(r1 + (r2 - r1) * clamped);
+    const g = Math.round(g1 + (g2 - g1) * clamped);
+    const b = Math.round(b1 + (b2 - b1) * clamped);
+    return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+  }
+  function drawDissipateOverload(ctx, progress, radius, tremorOnly = false) {
+    const p = Math.max(0, Math.min(1, progress));
+    const inv = 1 - p;
+    if (radius <= 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    if (tremorOnly) {
+      const pulse = 0.45 + 0.55 * Math.sin(p * Math.PI * 5);
+      drawSoftGlow(ctx, 0, 0, radius * (0.95 + p * 0.35), "#ff6b35", 0.38 + 0.35 * pulse, false);
+      drawSoftGlow(ctx, 0, 0, radius * 0.55, "#ffaa44", 0.45 * pulse, true);
+      ctx.globalAlpha *= 0.45 + 0.45 * pulse;
+      ctx.strokeStyle = "#ff7a3d";
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 3; i += 1) {
+        const start = p * Math.PI * 3 + i * Math.PI * 2 / 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(2, radius * (0.68 + i % 2 * 0.16)), start, start + Math.PI * 0.45);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+    drawSoftGlow(ctx, 0, 0, radius * (0.75 + p * 0.65), "#ff6b35", inv * 0.72, false);
+    ctx.globalAlpha *= inv;
+    ctx.strokeStyle = "#ff7a3d";
+    ctx.lineWidth = Math.max(1.1, 2.2 * inv);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(1, radius * (0.3 + p * 0.95)), 0, Math.PI * 2);
+    ctx.stroke();
+    const moteCount = 10;
+    const moteFade = Math.sin(p * Math.PI);
+    for (let i = 0; i < moteCount; i += 1) {
+      const angle = i * Math.PI * 2 / moteCount + 0.18 * (i % 2);
+      const dist = radius * (0.28 + p * (0.92 + i % 3 * 0.18));
+      const mx = Math.cos(angle) * dist;
+      const my = Math.sin(angle) * dist;
+      const moteR = Math.max(2.2, radius * 0.18 * (1 - p * 0.45));
+      drawSoftGlow(
+        ctx,
+        mx,
+        my,
+        moteR,
+        i % 2 === 0 ? "#ff6b35" : "#ffaa44",
+        moteFade * 0.85,
+        i % 3 === 0
+      );
+    }
+    ctx.restore();
+  }
+  function drawCharacterSoftAura(ctx, cx, cy, radiusX, radiusY, color, alpha) {
+    if (alpha <= 0 || radiusX <= 0 || radiusY <= 0) return;
+    if (typeof ctx.createRadialGradient !== "function") return;
+    const baseR = Math.max(radiusX, radiusY);
+    const scaleX = radiusX / baseR;
+    const scaleY = radiusY / baseR;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scaleX, scaleY);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha *= alpha;
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, baseR);
+    grad.addColorStop(0, color);
+    grad.addColorStop(0.45, color);
+    grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, baseR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  function drawFourPointStar(ctx, size, color, alpha) {
+    drawSoftGlow(ctx, 0, 0, size * 0.72, color, alpha * 0.32, false);
+    const inner = size * 0.14;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, -size);
+    ctx.lineTo(inner, -inner);
+    ctx.lineTo(size, 0);
+    ctx.lineTo(inner, inner);
+    ctx.lineTo(0, size);
+    ctx.lineTo(-inner, inner);
+    ctx.lineTo(-size, 0);
+    ctx.lineTo(-inner, -inner);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(0.1, size * 0.16), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  function drawRefinementImpact(ctx, p, radius, color) {
+    const inv = 1 - p;
+    drawSoftGlow(ctx, 0, 0, radius * (0.52 + p * 0.24), color, inv * 0.24, false);
+    ctx.save();
+    ctx.globalAlpha *= inv * 0.78;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.25 * (1 - p * 0.35);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(1, radius * (0.28 + p * 0.88)), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha *= 0.72;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 0.9 * (1 - p * 0.35);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(1, radius * (0.16 + p * 0.58)), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    const emberCount = 5;
+    const emberFade = Math.sin(p * Math.PI);
+    for (let i = 0; i < emberCount; i += 1) {
+      const a = i * Math.PI * 2 / emberCount + 0.35;
+      const dist = radius * (0.32 + p * (0.62 + i % 2 * 0.16));
+      drawSoftGlow(
+        ctx,
+        Math.cos(a) * dist,
+        Math.sin(a) * dist,
+        Math.max(1.8, radius * 0.14 * (1 - p * 0.4)),
+        color,
+        emberFade * 0.58,
+        false
+      );
+    }
+  }
+  function drawPalmBurstRing(ctx, x, y, progress, maxRadius, color, isHeavy = false) {
+    const p = Math.max(0, Math.min(1, progress));
+    if (p <= 0 || p >= 1) return;
+    const inv = 1 - p;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalCompositeOperation = "lighter";
+    drawSoftGlow(ctx, 0, 0, maxRadius * (0.45 + p * 0.65), color, inv * (isHeavy ? 0.85 : 0.65));
+    ctx.globalAlpha *= inv;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = (isHeavy ? 2.6 : 1.8) * (1 - p * 0.45);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(1, maxRadius * (0.2 + p * 0.8)), 0, Math.PI * 2);
+    ctx.stroke();
+    if (isHeavy) {
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.4 * (1 - p * 0.5);
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(1, maxRadius * (0.1 + p * 0.52)), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function drawCrescentWave(ctx, x, y, angle, radius, color, coreColor = "#ffffff", isHeavy = false, alpha = 1) {
+    if (alpha <= 0 || radius <= 0) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha *= Math.max(0, Math.min(1, alpha));
+    drawSoftGlow(ctx, 0, 0, radius * (isHeavy ? 1.25 : 0.95), color, isHeavy ? 0.65 : 0.45);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.88, -Math.PI * 0.46, Math.PI * 0.46, false);
+    ctx.quadraticCurveTo(
+      radius * 0.2,
+      0,
+      Math.cos(-Math.PI * 0.46) * radius * 0.88,
+      Math.sin(-Math.PI * 0.46) * radius * 0.88
+    );
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = coreColor;
+    ctx.lineCap = "round";
+    ctx.lineWidth = isHeavy ? 2.4 : 1.7;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.98, -Math.PI * 0.38, Math.PI * 0.38, false);
+    ctx.stroke();
+    ctx.restore();
+  }
+  function drawShieldShatter(ctx, progress, radius, color, coreColor = "#ffffff") {
+    const p = Math.max(0, Math.min(1, progress));
+    const inv = 1 - p;
+    if (inv <= 0 || radius <= 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    drawSoftGlow(ctx, 0, 0, radius * (0.7 + p * 0.55), color, inv * 0.72);
+    ctx.globalAlpha *= inv;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1.2, 2.2 * inv);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(1, radius * (0.25 + p * 0.85)), 0, Math.PI * 2);
+    ctx.stroke();
+    const shardCount = 8;
+    const shardFade = Math.sin(p * Math.PI);
+    for (let i = 0; i < shardCount; i += 1) {
+      const angle = i * Math.PI * 2 / shardCount + 0.28;
+      const dist = radius * (0.28 + p * 0.95 * (0.8 + i % 3 * 0.14));
+      const sx = Math.cos(angle) * dist;
+      const sy = Math.sin(angle) * dist;
+      const sz = Math.max(1.8, radius * 0.16 * (1 - p * 0.55));
+      drawSoftGlow(
+        ctx,
+        sx,
+        sy,
+        sz * 1.4,
+        i % 2 === 0 ? coreColor : color,
+        shardFade * 0.85,
+        i % 2 === 0
+      );
+    }
+    ctx.restore();
+  }
+  function drawActionAura(ctx, action, progress, radius, color, impact = false) {
+    const p = Math.max(0, Math.min(1, progress));
+    const inv = 1 - p;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineCap = "round";
+    ctx.lineWidth = action === ActionType.BURST_ATK ? 2.6 : 1.8;
+    const turn = p * Math.PI * 2;
+    const ring = (r, start = 0, sweep = Math.PI * 2) => {
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(0.1, r), start, start + sweep);
+      ctx.stroke();
+    };
+    switch (action) {
+      case ActionType.AUTO:
+      case ActionType.CONVERT: {
+        if (impact) {
+          drawRefinementImpact(ctx, p, radius, color);
+        } else {
+          drawSoftGlow(ctx, 0, 0, radius * 0.78, color, 0.34, false);
+          ring(radius * 0.78, turn, Math.PI * 0.85);
+          ring(radius * 0.78, turn + Math.PI, Math.PI * 0.85);
+        }
+        break;
+      }
+      case ActionType.TRANS: {
+        if (impact) {
+          drawRefinementImpact(ctx, p, radius, color);
+        } else {
+          drawSoftGlow(ctx, 0, 0, radius * 0.82, color, 0.36, false);
+          for (let i = 0; i < 5; i++) {
+            const a = turn * 0.4 + i * Math.PI * 2 / 5;
+            const endX = Math.cos(a) * radius;
+            const endY = Math.sin(a) * radius;
+            if (typeof ctx.createLinearGradient === "function") {
+              const ribbon = ctx.createLinearGradient(0, 0, endX, endY);
+              ribbon.addColorStop(0, "#ffffff");
+              ribbon.addColorStop(0.45, color);
+              ribbon.addColorStop(1, "rgba(0, 0, 0, 0)");
+              ctx.strokeStyle = ribbon;
+            }
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.quadraticCurveTo(
+              Math.cos(a + 0.55) * radius * 0.75,
+              Math.sin(a + 0.55) * radius * 0.75,
+              endX,
+              endY
+            );
+            ctx.stroke();
+          }
+        }
+        break;
+      }
+      case ActionType.BURST: {
+        drawSoftGlow(
+          ctx,
+          0,
+          0,
+          radius * (impact ? 0.95 : 0.9),
+          color,
+          impact ? inv * 0.42 : 0.42,
+          false
+        );
+        if (impact) {
+          ctx.globalAlpha *= inv;
+          ctx.lineWidth = 1.5;
+          ring(radius * (0.28 + p * 0.88));
+          ctx.lineWidth = 1.1;
+          ring(radius * (0.16 + p * 0.56));
+          drawFourPointStar(ctx, radius * 0.74 * (1 - p * 0.42), "#ffe999", inv * 0.88);
+        } else {
+          ring(radius);
+          ring(radius * 0.62, turn, Math.PI * 1.75);
+        }
+        break;
+      }
+      case ActionType.ATK:
+      case ActionType.BURST_ATK: {
+        const isHeavy = action === ActionType.BURST_ATK;
+        drawSoftGlow(
+          ctx,
+          0,
+          0,
+          radius * (impact ? isHeavy ? 0.95 : 0.8 : 1),
+          color,
+          impact ? inv * 0.42 : 0.5,
+          !impact
+        );
+        if (impact) {
+          ctx.globalAlpha *= inv;
+          ring(radius * (0.28 + p * 0.85));
+          if (isHeavy && p > 0.25) {
+            ring(radius * ((p - 0.25) / 0.75));
+          }
+          drawFourPointStar(ctx, radius * (isHeavy ? 1.15 : 0.85) * (1 - p * 0.4), "#ffffff", inv);
+        } else {
+          ctx.save();
+          ctx.globalAlpha *= 0.85;
+          ctx.beginPath();
+          ctx.arc(0, 0, radius * 0.85, -Math.PI * 0.45, Math.PI * 0.45, false);
+          ctx.quadraticCurveTo(
+            radius * 0.22,
+            0,
+            Math.cos(-Math.PI * 0.45) * radius * 0.85,
+            Math.sin(-Math.PI * 0.45) * radius * 0.85
+          );
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = isHeavy ? 2.2 : 1.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, radius * 0.96, -Math.PI * 0.36, Math.PI * 0.36, false);
+          ctx.stroke();
+          ctx.restore();
+        }
+        break;
+      }
+      case ActionType.DISSIPATE: {
+        drawDissipateOverload(ctx, p, radius, !impact);
+        break;
+      }
+      case ActionType.PASS: {
+        const moteFade = Math.sin(p * Math.PI);
+        drawSoftGlow(ctx, 0, 0, radius * (0.65 + p * 0.25), color, inv * 0.28, false);
+        ctx.globalAlpha *= 0.65;
+        for (let i = 0; i < 6; i++) {
+          const a = i * Math.PI / 3 + turn * 0.1;
+          const r = radius * (0.22 + p * 0.52);
+          drawSoftGlow(
+            ctx,
+            Math.cos(a) * r,
+            Math.sin(a) * r,
+            radius * 0.14,
+            color,
+            moteFade * 0.75,
+            false
+          );
+        }
+        break;
+      }
+    }
+    ctx.restore();
+  }
   const SIDE_MARGIN = 10;
-  const TOP_BAR_HEIGHT = 26;
-  const BANNER_GAP = 10;
-  const BANNER_HEIGHT = 88;
-  const PANEL_COLOR = THEME.panel;
-  const PANEL_BORDER = THEME.edge;
-  const ACTIVE_COLOR = THEME.gold;
+  const HUD_PILL_HEIGHT = 40;
+  const HURT_FLASH_DURATION = 0.24;
   const EXTRA_TURN_COLOR = THEME.jade;
   const TEXT_COLOR = THEME.ivory;
   const MUTED_COLOR = THEME.muted;
   const P1_COLOR = THEME.jade;
   const P2_COLOR = THEME.rival;
-  const HURT_COLOR = THEME.damage;
-  const EXPRESSION_COLOR = {
-    idle: null,
-    attack: THEME.gold,
-    burst: "#ff6b63",
-    hurt: HURT_COLOR,
-    cast: "#b7f0da",
-    celebrate: "#ed8936",
-    win: "#48bb78",
-    lose: "#a0aec0"
-  };
-  const PLAYER_LABEL = { P1: "你 · 弈者", P2: "天道" };
-  const PLAYER_COLOR = { P1: P1_COLOR, P2: P2_COLOR };
+  function defaultFormations(width) {
+    const centerX = width / 2;
+    const dx = Math.round(Math.min(84, Math.max(44, width * 0.18)));
+    const rxP1 = Math.max(54, Math.min(108, width * 0.26));
+    return {
+      P1: { x: centerX - dx, y: 410, rx: rxP1 },
+      P2: { x: centerX + dx, y: 266, rx: rxP1 * 0.92 }
+    };
+  }
   class CharacterView extends Container {
     constructor(options) {
       super();
@@ -4307,41 +4872,75 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       __publicField(this, "_hdElapsedMs", { P1: 0, P2: 0 });
       __publicField(this, "_safeTop");
       __publicField(this, "_compact");
+      __publicField(this, "_formations");
+      __publicField(this, "_interleavedWithBoard", false);
       __publicField(this, "_round", 0);
       __publicField(this, "_maxRounds", 0);
       __publicField(this, "_currentPlayer", null);
       __publicField(this, "_isExtraTurn", false);
       __publicField(this, "_scores", { P1: 0, P2: 0 });
+      __publicField(this, "_guiYiCounts", { P1: 0, P2: 0 });
+      __publicField(this, "_boards", { P1: null, P2: null });
+      __publicField(this, "_wuxingPreviews", []);
+      __publicField(this, "_wuxingPulses", []);
       __publicField(this, "_expressions", { P1: "idle", P2: "idle" });
       __publicField(this, "_expressionTimers", { P1: 0, P2: 0 });
+      __publicField(this, "_hurtFlashTimers", { P1: 0, P2: 0 });
       __publicField(this, "_bubbles", {
         P1: null,
         P2: null
       });
       __publicField(this, "_bannerText", "");
       __publicField(this, "_bannerSubText", "");
-      /** 头像呼吸动画的累积时间（秒）。 */
+      /** 角色呼吸与悬空微浮动画的累积时间（秒）。 */
       __publicField(this, "_tick", 0);
       __publicField(this, "motions", {});
       __publicField(this, "transitions", {});
       this._width = options.width;
       this._safeTop = options.safeTop ?? 24;
       this._compact = options.compact ?? false;
+      this._formations = defaultFormations(this._width);
     }
     changePose(player, pose, duration = 0) {
       const previous = this._expressions[player];
-      if (previous === pose) return false;
-      if (duration > 0) this.transitions[player] = { from: previous, elapsed: 0, duration };
-      else delete this.transitions[player];
+      if (previous === pose) {
+        if (pose === "hurt") {
+          this._hdFrames[player] = 0;
+          this._hdElapsedMs[player] = 0;
+          return true;
+        }
+        return false;
+      }
+      if (duration > 0) {
+        this.transitions[player] = {
+          from: previous,
+          fromFrame: this._hdFrames[player],
+          elapsed: 0,
+          duration
+        };
+      } else {
+        delete this.transitions[player];
+      }
       this._expressions[player] = pose;
       this._hdFrames[player] = 0;
       this._hdElapsedMs[player] = 0;
       return true;
     }
     /** Anticipation, release and recovery share the rune clock, including custom playback durations. */
-    playAction(player, action, flight, impact) {
-      this.setExpression(player, "cast", 0, Math.min(0.08, flight * 0.18));
-      this.motions[player] = { action, elapsed: 0, flight, total: flight + impact };
+    playAction(player, action, flight, impact, element) {
+      const initialPose = action === ActionType.BURST_ATK ? "burst" : action === ActionType.ATK ? "attack" : "cast";
+      const wasSamePose = this._expressions[player] === initialPose;
+      this.setExpression(
+        player,
+        initialPose,
+        0,
+        action === ActionType.BURST_ATK || action === ActionType.ATK ? Math.min(0.05, flight * 0.1) : Math.min(0.08, flight * 0.18)
+      );
+      if (wasSamePose) {
+        this._hdFrames[player] = 0;
+        this._hdElapsedMs[player] = 0;
+      }
+      this.motions[player] = { action, elapsed: 0, flight, total: flight + impact, element };
     }
     motionOffset(player) {
       const motion = this.motions[player];
@@ -4363,6 +4962,68 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         x: attack ? direction * 2.5 * release : 0,
         y: t < 1 ? -release * 1.5 : -Math.sin(recovery * Math.PI)
       };
+    }
+    /** 是否由 `BoardView` 穿插渲染角色（场景层开启，避免与独立 HUD 重复绘制立绘）。 */
+    setInterleavedWithBoard(interleaved) {
+      this._interleavedWithBoard = interleaved;
+    }
+    /** 同步双阵中心与半径，使双方高清立绘直接立于各自五行阵中心。 */
+    syncWithBoard(board) {
+      const layout = board.layout;
+      this._formations = {
+        P1: { x: layout.p1CenterX, y: layout.p1CenterY, rx: layout.innerRadius },
+        P2: { x: layout.p2CenterX, y: layout.p2CenterY, rx: layout.outerRadius }
+      };
+    }
+    /** 获取指定玩家立绘绘制框与中心坐标（阵心落点置于角色腰胯与小腿之间，让 5 颗太极球干净环绕身周）。 */
+    getCharacterFrame(player) {
+      const anchor = this._formations[player];
+      const heightScale = player === "P2" ? 2.3 : 2.02;
+      const height = Math.max(150, Math.round(anchor.rx * heightScale));
+      const width = Math.max(170, Math.round(height * 1.16));
+      return {
+        x: anchor.x - width / 2,
+        y: anchor.y - height * 0.66,
+        width,
+        height,
+        centerX: anchor.x,
+        centerY: anchor.y
+      };
+    }
+    /** 获取施法者入体/出体锚点坐标（P1 对齐胸前合印双手，P2 对齐胸口青蓝道核中心）。 */
+    getPalmPosition(player) {
+      const frame = this.getCharacterFrame(player);
+      if (player === "P1") {
+        const drawW2 = frame.height * (292 / 256);
+        return {
+          x: frame.centerX + drawW2 * 0.04,
+          y: frame.y + frame.height * 0.322 - 2
+        };
+      }
+      const drawW = frame.height * (249 / 256);
+      return {
+        x: frame.centerX - drawW * 0.084,
+        y: frame.y + frame.height * 0.325 - 2
+      };
+    }
+    /** 获取角色胸口/道核中心坐标：致道损（0→-1）贯体冲击波与受击反馈落点。 */
+    getChestPosition(player) {
+      const frame = this.getCharacterFrame(player);
+      if (player === "P2") {
+        const drawW = frame.height * (249 / 256);
+        return {
+          x: frame.centerX - drawW * 0.084,
+          y: frame.y + frame.height * 0.325 - 2
+        };
+      }
+      return {
+        x: frame.centerX,
+        y: frame.y + frame.height * 0.325 - 2
+      };
+    }
+    /** 获取受击白闪剩余强度（0..1）。 */
+    getHurtFlash(player) {
+      return Math.min(1, Math.max(0, this._hurtFlashTimers[player] / HURT_FLASH_DURATION));
     }
     /** Hosts inject per-player 5×6 HD animated atlases once decoded. */
     setHdAtlas(player, atlas) {
@@ -4396,6 +5057,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     scoreOf(player) {
       return this._scores[player];
     }
+    /** 指定玩家的归元节点数（0..5）。 */
+    guiYiCountOf(player) {
+      return this._guiYiCounts[player];
+    }
     /** 当前横幅主文案。 */
     get bannerText() {
       return this._bannerText;
@@ -4404,19 +5069,25 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     get bannerSubText() {
       return this._bannerSubText;
     }
-    /** 按只读快照投影回合、比分与当前行动方。 */
+    /** 按只读快照投影回合、比分、归元进度与当前行动方。 */
     update(state, options = {}) {
       this._round = state.round;
       this._maxRounds = state.maxRounds;
       this._currentPlayer = options.actingPlayer ?? state.currentPlayer;
       this._isExtraTurn = options.isExtraTurn ?? false;
       this._scores = { P1: state.players.P1.score, P2: state.players.P2.score };
+      this._boards = { P1: state.players.P1.board, P2: state.players.P2.board };
+      this._guiYiCounts = {
+        P1: Object.values(state.players.P1.board).filter((node) => isNodeGuiYi(node)).length,
+        P2: Object.values(state.players.P2.board).filter((node) => isNodeGuiYi(node)).length
+      };
     }
     /** 视口自适应（安全区与宽度变化时调用）。 */
     resize(width, safeTop, compact) {
       this._width = width;
       this._safeTop = safeTop ?? this._safeTop;
       this._compact = compact ?? this._compact;
+      this._formations = defaultFormations(this._width);
     }
     /**
      * 表情反馈：`holdSeconds` 秒后自动回落待机；`holdSeconds <= 0` 表示**持续**到下一次表情
@@ -4426,6 +5097,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       delete this.motions[player];
       this.changePose(player, expression, transitionSeconds);
       this._expressionTimers[player] = expression === "idle" ? 0 : Math.max(0, holdSeconds);
+      if (expression === "hurt") {
+        this._hurtFlashTimers[player] = HURT_FLASH_DURATION;
+      }
     }
     /** 指定玩家当前的表情。 */
     getExpression(player) {
@@ -4438,6 +5112,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         delete this.transitions[player];
         this._expressions[player] = "idle";
         this._expressionTimers[player] = 0;
+        this._hurtFlashTimers[player] = 0;
         this._bubbles[player] = null;
       }
     }
@@ -4454,22 +5129,50 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this._bannerText = mainText;
       this._bannerSubText = subText;
     }
+    /** 设置按钮悬停/按住时顶部五行状态栏的高亮呼吸预览。 */
+    setWuxingPreview(highlights) {
+      this._wuxingPreviews = highlights ?? [];
+    }
+    /** 触发结算瞬间顶部五行状态栏对应极性槽的脉冲闪烁（+1 暖金/本色脉冲，-1 赤红碎裂脉冲）。 */
+    triggerWuxingPulse(player, element, polarity, delta, duration = 0.45) {
+      this._wuxingPulses.push({ player, element, polarity, delta, elapsed: 0, duration });
+    }
     /** 由调用方每帧驱动（秒）：推进呼吸动画与表情/气泡的衰减。 */
     updateTimers(dt) {
       this._tick += dt;
+      if (this._wuxingPulses.length > 0) {
+        this._wuxingPulses = this._wuxingPulses.filter((pulse) => {
+          pulse.elapsed += dt;
+          return pulse.elapsed < pulse.duration;
+        });
+      }
       for (const player of PLAYER_IDS) {
-        if (this._hdAtlases[player] !== void 0) {
-          const rowKey = resolveHdAnimRow(this._expressions[player]);
+        const hasHdAtlas = this._hdAtlases[player] !== void 0;
+        let hdOneShotActive = false;
+        if (hasHdAtlas) {
+          const pose = this._expressions[player];
+          const rowKey = resolveHdAnimRow(pose);
           const timing = HD_ANIM_TIMINGS[player][rowKey];
+          hdOneShotActive = !timing.loop && pose !== "win" && pose !== "lose" && pose !== "idle";
           this._hdElapsedMs[player] += dt * 1e3;
-          const dur = timing.durationsMs[this._hdFrames[player]] ?? 150;
-          if (this._hdElapsedMs[player] >= dur) {
+          const maxStep = (timing.frames ? timing.frames.length : HD_ATLAS_COLUMNS) - 1;
+          while (true) {
+            const dur = timing.durationsMs[this._hdFrames[player]] ?? 150;
+            if (this._hdElapsedMs[player] < dur) break;
             this._hdElapsedMs[player] -= dur;
-            const maxStep = (timing.frames ? timing.frames.length : HD_ATLAS_COLUMNS) - 1;
             if (this._hdFrames[player] < maxStep) {
               this._hdFrames[player] += 1;
             } else if (timing.loop) {
               this._hdFrames[player] = 0;
+            } else {
+              this._hdElapsedMs[player] = 0;
+              if (hdOneShotActive) {
+                hdOneShotActive = false;
+                this._expressionTimers[player] = 0;
+                delete this.motions[player];
+                this.changePose(player, "idle", 0.08);
+              }
+              break;
             }
           }
         }
@@ -4481,18 +5184,20 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         const motion = this.motions[player];
         if (motion !== void 0) {
           motion.elapsed += dt;
-          const releaseAt = motion.flight * 0.18;
-          const recoverAt = motion.flight + (motion.total - motion.flight) * 0.75;
-          const recovering = motion.elapsed >= recoverAt;
-          const isBurst = motion.action === ActionType.BURST_ATK;
-          const attack = motion.action === ActionType.ATK || isBurst;
-          const pose = recovering ? "idle" : motion.elapsed >= releaseAt && attack ? isBurst ? "burst" : "attack" : "cast";
-          const duration = recovering ? Math.min(0.08, (motion.total - motion.flight) * 0.25) : Math.min(0.08, motion.flight * 0.18);
-          if (this.changePose(player, pose, duration)) {
-            const next = this.transitions[player];
-            if (next !== void 0) {
-              next.elapsed = Math.max(0, motion.elapsed - (recovering ? recoverAt : releaseAt));
-              if (next.elapsed >= next.duration) delete this.transitions[player];
+          if (!hasHdAtlas) {
+            const releaseAt = motion.flight * 0.18;
+            const recoverAt = motion.flight + (motion.total - motion.flight) * 0.75;
+            const recovering = motion.elapsed >= recoverAt;
+            const isBurstAtk = motion.action === ActionType.BURST_ATK;
+            const isAtk = motion.action === ActionType.ATK;
+            const pose = recovering ? "idle" : isBurstAtk ? "burst" : isAtk ? "attack" : "cast";
+            const duration = recovering ? Math.min(0.08, (motion.total - motion.flight) * 0.25) : Math.min(0.08, motion.flight * 0.18);
+            if (this.changePose(player, pose, duration)) {
+              const next = this.transitions[player];
+              if (next !== void 0) {
+                next.elapsed = Math.max(0, motion.elapsed - (recovering ? recoverAt : releaseAt));
+                if (next.elapsed >= next.duration) delete this.transitions[player];
+              }
             }
           }
           if (motion.elapsed >= motion.total) delete this.motions[player];
@@ -4501,8 +5206,13 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           this._expressionTimers[player] -= dt;
           if (this._expressionTimers[player] <= 0) {
             this._expressionTimers[player] = 0;
-            this.changePose(player, "idle", 0.08);
+            if (!hdOneShotActive) {
+              this.changePose(player, "idle", 0.08);
+            }
           }
+        }
+        if (this._hurtFlashTimers[player] > 0) {
+          this._hurtFlashTimers[player] = Math.max(0, this._hurtFlashTimers[player] - dt);
         }
         const bubble = this._bubbles[player];
         if (bubble !== null) {
@@ -4513,82 +5223,488 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         }
       }
     }
-    /** 先画横幅与头像，再画回合信息条（后者盖在上层）。 */
+    /**
+     * 渲染层：穿插模式（挂入 `BoardView` 前后半圈之间时）仅画顶部简洁信息栏；
+     * 独立渲染时先画双阵中心立绘，再画顶部信息栏。
+     */
     renderSelf(ctx) {
-      this.drawBanner(ctx);
-      for (const player of PLAYER_IDS) {
-        this.drawAvatar(ctx, player);
+      if (!this._interleavedWithBoard) {
+        this.renderCharacters(ctx);
       }
-      this.drawTurnStrip(ctx);
+      this.renderHud(ctx);
     }
-    drawTurnStrip(ctx) {
+    /** 绘制双方阵心放大动态立绘（由 `BoardView` 在后半圈与前半圈之间穿插调用）。 */
+    renderCharacters(ctx) {
+      for (const player of PLAYER_IDS) {
+        this.drawCharacterAtFormation(ctx, player);
+      }
+    }
+    /** 绘制顶部「左-中-右」轻量悬浮 HUD（左右双侧紧凑微光胶囊，中间悬浮回合与行动提示字）。 */
+    renderHud(ctx) {
+      this.drawTopFloatingHud(ctx);
+    }
+    drawHudCapsule(ctx, x, y, width, height, fillColor, strokeColor) {
+      const radius = Math.min(height / 2, width / 2);
+      ctx.beginPath();
+      if (typeof ctx.roundRect === "function") {
+        ctx.roundRect(x, y, width, height, radius);
+      } else {
+        ctx.rect(x, y, width, height);
+      }
+      ctx.fillStyle = fillColor;
+      ctx.fill();
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    drawTopFloatingHud(ctx) {
+      const topY = this._safeTop + 6;
+      const pillWidth = Math.min(112, Math.max(84, Math.round(this._width * 0.275)));
+      const p1Active = this._currentPlayer === "P1";
+      const p2Active = this._currentPlayer === "P2";
       ctx.save();
-      ctx.fillStyle = MUTED_COLOR;
-      ctx.font = `bold 12px ${THEME.font}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(
-        `回合 ${this._round}/${this._maxRounds} · ${this._currentPlayer === "P1" ? "你行动" : this._currentPlayer === "P2" ? "天道行动" : "等待开局"}`,
-        this._width / 2,
-        this._safeTop + TOP_BAR_HEIGHT / 2
+      const p1X = SIDE_MARGIN;
+      this.drawHudCapsule(
+        ctx,
+        p1X,
+        topY,
+        pillWidth,
+        HUD_PILL_HEIGHT,
+        "rgba(14, 34, 40, 0.52)",
+        p1Active ? "rgba(216, 184, 118, 0.78)" : "rgba(216, 184, 118, 0.34)"
       );
-      if (this._isExtraTurn) {
-        ctx.fillStyle = EXTRA_TURN_COLOR;
-        ctx.font = `bold 11px ${THEME.font}`;
-        ctx.textAlign = "right";
-        ctx.fillText("连动", this._width - SIDE_MARGIN, this._safeTop + TOP_BAR_HEIGHT / 2);
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      ctx.font = `bold 12px ${THEME.font}`;
+      ctx.fillStyle = THEME.gold;
+      ctx.fillText(`你 · ${this._scores.P1}分`, p1X + 12, topY + 13);
+      ctx.font = `11px ${THEME.font}`;
+      ctx.fillStyle = P1_COLOR;
+      ctx.fillText(`归元 ${this._guiYiCounts.P1}/5`, p1X + 12, topY + 28);
+      const p2X = this._width - SIDE_MARGIN - pillWidth;
+      this.drawHudCapsule(
+        ctx,
+        p2X,
+        topY,
+        pillWidth,
+        HUD_PILL_HEIGHT,
+        "rgba(12, 30, 38, 0.52)",
+        p2Active ? "rgba(134, 184, 203, 0.78)" : "rgba(134, 184, 203, 0.34)"
+      );
+      ctx.textAlign = "right";
+      ctx.font = `bold 12px ${THEME.font}`;
+      ctx.fillStyle = P2_COLOR;
+      ctx.fillText(`天道 · ${this._scores.P2}分`, p2X + pillWidth - 12, topY + 13);
+      ctx.font = `11px ${THEME.font}`;
+      ctx.fillStyle = MUTED_COLOR;
+      ctx.fillText(`归元 ${this._guiYiCounts.P2}/5`, p2X + pillWidth - 12, topY + 28);
+      const statusBarY = topY + HUD_PILL_HEIGHT + 8;
+      const statusCellGap = 4;
+      const maxBarBudget = Math.floor((this._width - SIDE_MARGIN * 2 - 48) / 2);
+      const statusCellW = Math.max(
+        22,
+        Math.min(26, Math.floor((maxBarBudget - statusCellGap * 4) / 5))
+      );
+      const statusBarWidth = statusCellW * 5 + statusCellGap * 4;
+      if (this._boards.P1 !== null) {
+        this.drawWuxingStatusBar(ctx, p1X, statusBarY, statusBarWidth, this._boards.P1, "P1");
+      }
+      if (this._boards.P2 !== null) {
+        this.drawWuxingStatusBar(
+          ctx,
+          this._width - SIDE_MARGIN - statusBarWidth,
+          statusBarY,
+          statusBarWidth,
+          this._boards.P2,
+          "P2"
+        );
+      }
+      const centerX = this._width / 2;
+      const centerGap = Math.max(40, this._width - (SIDE_MARGIN + pillWidth) * 2 - 10);
+      const fullTextWidth = Math.max(80, this._width - SIDE_MARGIN * 2 - 16);
+      const roundFontSize = this._width < 350 ? 12 : 13;
+      const turnFontSize = this._width < 350 ? 13 : 14;
+      ctx.textAlign = "center";
+      ctx.font = `bold ${roundFontSize}px ${THEME.font}`;
+      ctx.fillStyle = this._isExtraTurn ? EXTRA_TURN_COLOR : MUTED_COLOR;
+      ctx.fillText(
+        `回合 ${this._round}/${this._maxRounds}${this._isExtraTurn ? " · 连动" : ""}`,
+        centerX,
+        topY + 11
+      );
+      const hasBanner = this._bannerText !== "" || this._bannerSubText !== "";
+      const turnLabel = this._currentPlayer === "P1" ? "你的回合" : this._currentPlayer === "P2" ? "天道回合" : "等待开局";
+      const turnColor = this._currentPlayer === "P1" ? P1_COLOR : this._currentPlayer === "P2" ? P2_COLOR : TEXT_COLOR;
+      if (!hasBanner) {
+        ctx.font = `bold ${turnFontSize}px ${THEME.font}`;
+        ctx.fillStyle = turnColor;
+        ctx.fillText(turnLabel, centerX, topY + 32);
+        ctx.restore();
+        return;
+      }
+      const fitsInCenter = this._bannerText !== "" && estimateTextWidth(this._bannerText, turnFontSize) <= centerGap;
+      if (fitsInCenter) {
+        ctx.font = `bold ${turnFontSize}px ${THEME.font}`;
+        ctx.fillStyle = this._bannerSubText === "" ? turnColor : TEXT_COLOR;
+        ctx.fillText(this._bannerText, centerX, topY + 32);
+        if (this._bannerSubText !== "") {
+          const subLines = wrapText(this._bannerSubText, fullTextWidth, 12, this._compact ? 2 : 3);
+          let cursor = this._compact ? topY + 49 : statusBarY + 46;
+          ctx.font = `12px ${THEME.font}`;
+          ctx.fillStyle = MUTED_COLOR;
+          for (const line of subLines) {
+            ctx.fillText(line, centerX, cursor);
+            cursor += 15;
+          }
+        }
+      } else {
+        ctx.font = `bold ${turnFontSize}px ${THEME.font}`;
+        ctx.fillStyle = turnColor;
+        ctx.fillText(turnLabel, centerX, topY + 32);
+        const mainLines = wrapText(this._bannerText, fullTextWidth, 13, this._compact ? 1 : 2);
+        const subLines = wrapText(this._bannerSubText, fullTextWidth, 12, this._compact ? 2 : 3);
+        let cursor = statusBarY + 46;
+        ctx.font = `bold 13px ${THEME.font}`;
+        ctx.fillStyle = TEXT_COLOR;
+        for (const line of mainLines) {
+          ctx.fillText(line, centerX, cursor);
+          cursor += 16;
+        }
+        ctx.font = `12px ${THEME.font}`;
+        ctx.fillStyle = MUTED_COLOR;
+        for (const line of subLines) {
+          ctx.fillText(line, centerX, cursor);
+          cursor += 15;
+        }
       }
       ctx.restore();
     }
-    drawAvatar(ctx, player) {
-      const avatarHeight = this._compact ? 80 : AVATAR_HEIGHT;
-      const isPlayer = player === "P1";
-      const frameX = isPlayer ? SIDE_MARGIN : this._width - SIDE_MARGIN - AVATAR_WIDTH;
-      const frameY = this._safeTop + TOP_BAR_HEIGHT + 4;
-      const isCurrent = this._currentPlayer === player;
-      const expression = this._expressions[player];
-      const border = EXPRESSION_COLOR[expression] ?? (isCurrent ? ACTIVE_COLOR : isPlayer ? P1_COLOR : P2_COLOR);
+    /**
+     * 顶部「五行状态栏」：按 木 火 土 金 水 固定顺序横向排列 5 格，
+     * 每格顶部标元素单字、底部左右分瓣清晰显示 阴/阳 4 档状态（0 空心 / 1 半亮 / 2 满亮高光 / -1 暗灰×号，2+2 亢极带赤橙外框），
+     * 并支持按钮预览高亮呼吸与结算瞬间脉冲闪烁。
+     */
+    drawWuxingStatusBar(ctx, x, y, width, board, player) {
+      const gap = 4;
+      const cellW = (width - gap * (WUXING_ORDER.length - 1)) / WUXING_ORDER.length;
+      const cellH = 34;
+      const breath = 0.65 + 0.35 * (0.5 + 0.5 * Math.sin(this._tick * 4));
+      const floatingBadges = [];
       ctx.save();
-      drawPanel(ctx, frameX, frameY, AVATAR_WIDTH, avatarHeight, border, PANEL_COLOR);
-      const aura = ctx.createRadialGradient(
-        frameX + AVATAR_WIDTH / 2,
-        frameY + 42,
-        2,
-        frameX + AVATAR_WIDTH / 2,
-        frameY + 42,
-        41
+      for (let i = 0; i < WUXING_ORDER.length; i += 1) {
+        const element = WUXING_ORDER[i];
+        const node = board[element];
+        const elemPal = WUXING_PALETTE[element];
+        const orbPal = ENERGY_ORB_PALETTE[element];
+        const guiYi = isNodeGuiYi(node);
+        const kangJi = isNodeKangJi(node);
+        const cellPreviews = this._wuxingPreviews.filter(
+          (h) => h.player === player && h.element === element
+        );
+        const yinPreview = cellPreviews.find((h) => h.polarity === Polarity.YIN);
+        const yangPreview = cellPreviews.find((h) => h.polarity === Polarity.YANG);
+        const yinPulse = this._wuxingPulses.find(
+          (p) => p.player === player && p.element === element && p.polarity === Polarity.YIN
+        );
+        const yangPulse = this._wuxingPulses.find(
+          (p) => p.player === player && p.element === element && p.polarity === Polarity.YANG
+        );
+        const activePreview = yinPreview ?? yangPreview;
+        const activePulse = yinPulse ?? yangPulse;
+        const pulseP = activePulse !== void 0 ? Math.min(1, activePulse.elapsed / Math.max(0.01, activePulse.duration)) : 0;
+        const pulseScale = activePulse !== void 0 ? 1 + 0.22 * Math.sin(pulseP * Math.PI) : 1;
+        const cx = x + i * (cellW + gap);
+        const cy = y;
+        ctx.save();
+        if (pulseScale !== 1) {
+          const midX = cx + cellW / 2;
+          const midY = cy + cellH / 2;
+          ctx.translate(midX, midY);
+          ctx.scale(pulseScale, pulseScale);
+          ctx.translate(-midX, -midY);
+        }
+        ctx.beginPath();
+        if (typeof ctx.roundRect === "function") {
+          ctx.roundRect(cx, cy, cellW, cellH, 5);
+        } else {
+          ctx.rect(cx, cy, cellW, cellH);
+        }
+        ctx.fillStyle = kangJi ? "rgba(72, 26, 14, 0.88)" : guiYi ? "rgba(26, 46, 36, 0.86)" : "rgba(14, 22, 38, 0.82)";
+        ctx.fill();
+        let borderStroke = kangJi ? "rgba(255, 118, 56, 0.98)" : guiYi ? "rgba(236, 204, 132, 0.94)" : "rgba(205, 222, 248, 0.38)";
+        let borderWidth = kangJi ? 1.8 : guiYi ? 1.35 : 0.95;
+        if (activePreview !== void 0) {
+          borderStroke = activePreview.kind === "consume" ? "#f6ad55" : activePreview.delta < 0 ? "#ff5c5c" : "#ffd875";
+          borderWidth = 1.6;
+        }
+        if (activePulse !== void 0) {
+          borderStroke = activePulse.delta < 0 ? "#ff4d4d" : "#ffe388";
+          borderWidth = 2;
+        }
+        ctx.strokeStyle = borderStroke;
+        ctx.lineWidth = borderWidth;
+        ctx.stroke();
+        if (activePreview !== void 0) {
+          ctx.save();
+          ctx.globalAlpha *= breath;
+          ctx.strokeStyle = activePreview.kind === "consume" ? "#fbd38d" : activePreview.delta < 0 ? "#ff7070" : "#ffe494";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          if (typeof ctx.roundRect === "function") {
+            ctx.roundRect(cx - 1.5, cy - 1.5, cellW + 3, cellH + 3, 6);
+          } else {
+            ctx.rect(cx - 1.5, cy - 1.5, cellW + 3, cellH + 3);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = `bold 10px ${THEME.font}`;
+        ctx.fillStyle = elemPal.light;
+        ctx.fillText(elemPal.name, cx + cellW / 2, cy + 8.5);
+        const slotW = Math.max(7, Math.floor((cellW - 7) / 2));
+        const slotH = 14;
+        const slotY = cy + 16;
+        const yinX = cx + cellW / 2 - slotW - 1.25;
+        const yangX = cx + cellW / 2 + 1.25;
+        this.drawPolarityMiniSlot(
+          ctx,
+          yinX,
+          slotY,
+          slotW,
+          slotH,
+          node.yin,
+          orbPal.yin,
+          orbPal.yinRim,
+          false,
+          yinPreview,
+          yinPulse,
+          breath,
+          elemPal.light
+        );
+        this.drawPolarityMiniSlot(
+          ctx,
+          yangX,
+          slotY,
+          slotW,
+          slotH,
+          node.yang,
+          orbPal.yang,
+          orbPal.yangRim,
+          true,
+          yangPreview,
+          yangPulse,
+          breath,
+          elemPal.light
+        );
+        const consumeHighlight = cellPreviews.find((h) => h.kind === "consume");
+        if (consumeHighlight !== void 0) {
+          const slotCenterX = consumeHighlight.polarity === Polarity.YIN ? yinX + slotW / 2 : yangX + slotW / 2;
+          floatingBadges.push({
+            x: slotCenterX,
+            y: cy + cellH + 11,
+            text: "-1 消耗",
+            tone: "consume"
+          });
+        }
+        const targetHighlights = cellPreviews.filter((h) => h.kind !== "consume");
+        if (targetHighlights.length > 0) {
+          const totalDelta = targetHighlights.reduce((sum, item) => sum + item.delta, 0);
+          if (totalDelta !== 0) {
+            floatingBadges.push({
+              x: cx + cellW / 2,
+              y: cy - 6,
+              text: totalDelta > 0 ? `+${totalDelta}` : String(totalDelta),
+              tone: totalDelta > 0 ? "gain" : "damage"
+            });
+          }
+        }
+        ctx.restore();
+      }
+      for (const badge of floatingBadges) {
+        this.drawStatusPreviewBadge(ctx, badge.x, badge.y, badge.text, badge.tone);
+      }
+      ctx.restore();
+    }
+    drawStatusPreviewBadge(ctx, centerX, centerY, text, tone) {
+      const fontSize = tone === "consume" ? 9.5 : 10.5;
+      const width = Math.max(
+        tone === "consume" ? 42 : 24,
+        Math.ceil(estimateTextWidth(text, fontSize) + 10)
       );
-      aura.addColorStop(0, isPlayer ? "rgba(128,214,186,0.18)" : "rgba(134,184,203,0.18)");
-      aura.addColorStop(1, "transparent");
-      ctx.fillStyle = aura;
+      const height = 15;
+      const clampedX = Math.max(
+        SIDE_MARGIN + width / 2,
+        Math.min(this._width - SIDE_MARGIN - width / 2, centerX)
+      );
+      const x = Math.round(clampedX - width / 2);
+      const y = Math.round(centerY - height / 2);
+      const fill = tone === "gain" ? "rgba(10, 34, 30, 0.94)" : tone === "consume" ? "rgba(42, 22, 12, 0.94)" : "rgba(44, 14, 18, 0.94)";
+      const stroke = tone === "gain" ? "#80d6ba" : tone === "consume" ? "#f6ad55" : "#ff6b6b";
+      const textColor = tone === "gain" ? "#b8ffe6" : tone === "consume" ? "#fbd38d" : "#ff9e9e";
+      ctx.save();
       ctx.beginPath();
-      ctx.arc(frameX + AVATAR_WIDTH / 2, frameY + 44, 39, 0, Math.PI * 2);
+      if (typeof ctx.roundRect === "function") {
+        ctx.roundRect(x, y, width, height, height / 2);
+      } else {
+        ctx.rect(x, y, width, height);
+      }
+      ctx.fillStyle = fill;
       ctx.fill();
-      ctx.strokeStyle = "rgba(216,184,118,0.20)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(frameX + AVATAR_WIDTH / 2, frameY + 41, 29, Math.PI, Math.PI * 2);
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.1;
       ctx.stroke();
-      ctx.fillStyle = THEME.deep;
-      ctx.fillRect(frameX + 9, frameY + avatarHeight - 9, AVATAR_WIDTH - 18, 4);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = `bold ${fontSize}px ${THEME.font}`;
+      ctx.fillStyle = textColor;
+      ctx.fillText(text, clampedX, y + height / 2 + 0.5);
+      ctx.restore();
+    }
+    drawPolarityMiniSlot(ctx, x, y, w, h, level, fillColor, rimColor, isYang, preview, pulse, breath = 1, elemLightColor = "#ffd875") {
+      const jitterX = pulse !== void 0 && pulse.delta < 0 ? Math.sin(pulse.elapsed / pulse.duration * Math.PI * 6) * 1.4 : 0;
+      const sx = x + jitterX;
+      if (level === -1) {
+        ctx.fillStyle = "rgba(44, 48, 56, 0.88)";
+        ctx.fillRect(sx, y, w, h);
+        ctx.strokeStyle = "rgba(130, 140, 154, 0.55)";
+        ctx.lineWidth = 0.85;
+        ctx.strokeRect(sx, y, w, h);
+        ctx.strokeStyle = "#9aa4b4";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(sx + 1.6, y + 2);
+        ctx.lineTo(sx + w - 1.6, y + h - 2);
+        ctx.moveTo(sx + w - 1.6, y + 2);
+        ctx.lineTo(sx + 1.6, y + h - 2);
+        ctx.stroke();
+      } else if (level === 0) {
+        ctx.fillStyle = "rgba(12, 18, 32, 0.65)";
+        ctx.fillRect(sx, y, w, h);
+        ctx.strokeStyle = "rgba(182, 202, 232, 0.48)";
+        ctx.lineWidth = 0.95;
+        ctx.strokeRect(sx, y, w, h);
+      } else if (level === 1) {
+        ctx.fillStyle = "rgba(12, 18, 32, 0.55)";
+        ctx.fillRect(sx, y, w, h);
+        ctx.strokeStyle = isYang ? "rgba(255, 224, 165, 0.68)" : "rgba(165, 212, 245, 0.65)";
+        ctx.lineWidth = 0.85;
+        ctx.strokeRect(sx, y, w, h);
+        const halfH = Math.ceil(h * 0.56);
+        ctx.fillStyle = isYang ? fillColor : rimColor;
+        ctx.fillRect(sx, y + h - halfH, w, halfH);
+        ctx.fillStyle = isYang ? "rgba(255, 248, 220, 0.62)" : "rgba(200, 236, 255, 0.52)";
+        ctx.fillRect(sx, y + h - halfH, w, 1.3);
+      } else {
+        ctx.fillStyle = isYang ? fillColor : rimColor;
+        ctx.fillRect(sx, y, w, h);
+        ctx.strokeStyle = isYang ? "rgba(255, 245, 205, 0.86)" : "rgba(210, 242, 255, 0.84)";
+        ctx.lineWidth = 0.9;
+        ctx.strokeRect(sx, y, w, h);
+        ctx.fillStyle = "#fff8dc";
+        ctx.beginPath();
+        ctx.arc(sx + w / 2, y + 3.4, Math.min(2.1, w * 0.28), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (preview !== void 0) {
+        ctx.save();
+        ctx.globalAlpha *= breath;
+        ctx.strokeStyle = preview.kind === "consume" ? "#f6ad55" : preview.delta < 0 ? "#ff5252" : "#ffd875";
+        ctx.lineWidth = 1.65;
+        ctx.strokeRect(sx - 1, y - 1, w + 2, h + 2);
+        ctx.restore();
+      }
+      if (pulse !== void 0) {
+        const p = Math.min(1, pulse.elapsed / pulse.duration);
+        const fade = Math.sin(p * Math.PI);
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha *= fade;
+        const pulseColor = pulse.delta < 0 ? "#ff4d4d" : elemLightColor;
+        ctx.strokeStyle = pulse.delta < 0 ? "#ff6b35" : "#ffd875";
+        ctx.lineWidth = 1.8 * (1 - p * 0.4) + 0.6;
+        const expand = 1 + p * 3.2;
+        ctx.strokeRect(sx - expand, y - expand, w + expand * 2, h + expand * 2);
+        ctx.fillStyle = pulseColor;
+        ctx.globalAlpha *= 0.5;
+        ctx.fillRect(sx, y, w, h);
+        ctx.restore();
+      }
+    }
+    drawCharacterAtFormation(ctx, player) {
+      const hdAtlas = this._hdAtlases[player];
+      if (hdAtlas === void 0 && this._spriteAtlas === null) {
+        return;
+      }
+      const frame = this.getCharacterFrame(player);
+      const expression = this._expressions[player];
+      const hurtFlash = this.getHurtFlash(player);
+      const baseMotion = this.motionOffset(player);
+      const hurtShake = hurtFlash > 0 ? {
+        x: Math.sin(this._tick * 58) * 4 * hurtFlash,
+        y: Math.cos(this._tick * 47) * 2 * hurtFlash
+      } : void 0;
+      const combinedMotion = baseMotion !== void 0 || hurtShake !== void 0 ? {
+        x: (baseMotion?.x ?? 0) + (hurtShake?.x ?? 0),
+        y: (baseMotion?.y ?? 0) + (hurtShake?.y ?? 0)
+      } : void 0;
+      ctx.save();
+      const activeMotion = this.motions[player];
+      let castGlowAlpha = 0;
+      let castGlowColor = null;
+      if (activeMotion !== void 0 && activeMotion.element !== void 0 && (activeMotion.action === ActionType.CONVERT || activeMotion.action === ActionType.TRANS || activeMotion.action === ActionType.AUTO || activeMotion.action === ActionType.BURST)) {
+        const elemPalette = WUXING_PALETTE[activeMotion.element];
+        const progress = Math.min(1, activeMotion.elapsed / Math.max(0.01, activeMotion.flight));
+        const isOverload = activeMotion.action === ActionType.BURST;
+        const isTrans = activeMotion.action === ActionType.TRANS;
+        const winStart = isOverload ? 0.22 : isTrans ? 0.5 : 0.24;
+        const winEnd = isOverload ? 0.6 : isTrans ? 0.86 : 0.72;
+        const localP = progress >= winStart && progress <= winEnd ? (progress - winStart) / (winEnd - winStart) : -1;
+        castGlowAlpha = localP >= 0 ? Math.sin(localP * Math.PI) * (isOverload ? 0.22 : 0.16) : 0;
+        castGlowColor = elemPalette.main;
+      }
+      const chestPos = this.getChestPosition(player);
+      const auraCenterX = chestPos.x + (combinedMotion?.x ?? 0);
+      const auraCenterY = chestPos.y + (combinedMotion?.y ?? 0);
+      if (castGlowAlpha > 0.01 && castGlowColor !== null) {
+        drawCharacterSoftAura(
+          ctx,
+          auraCenterX,
+          auraCenterY,
+          frame.width * 0.28,
+          frame.height * 0.3,
+          castGlowColor,
+          castGlowAlpha
+        );
+      }
+      const silhouetteGlow = castGlowAlpha > 0.01 && castGlowColor !== null ? { color: castGlowColor, intensity: Math.min(1, castGlowAlpha / 0.22) } : void 0;
+      const transition = this.transitions[player];
       const drawPose = (pose, alpha) => {
         if (alpha <= 0) return;
         ctx.save();
         ctx.globalAlpha *= alpha;
-        const hdAtlas = this._hdAtlases[player];
+        if (silhouetteGlow !== void 0) {
+          if (typeof ctx.filter === "string") {
+            ctx.filter = `brightness(${(1 + silhouetteGlow.intensity * 0.06).toFixed(2)}) drop-shadow(0 0 ${Math.round(2 + silhouetteGlow.intensity * 3)}px ${silhouetteGlow.color})`;
+          }
+          ctx.shadowColor = silhouetteGlow.color;
+          ctx.shadowBlur = 2 + silhouetteGlow.intensity * 3;
+        }
         if (hdAtlas !== void 0) {
+          const frameIdx = transition !== void 0 && pose === transition.from && transition.fromFrame !== void 0 ? transition.fromFrame : this._hdFrames[player];
           drawAnimatedCharacterSprite(
             ctx,
             hdAtlas,
             player,
             pose,
-            this._hdFrames[player],
+            frameIdx,
             this._tick * 60,
-            frameX,
-            frameY,
-            AVATAR_WIDTH,
-            avatarHeight,
-            this.motionOffset(player)
+            frame.x,
+            frame.y,
+            frame.width,
+            frame.height,
+            combinedMotion
           );
         } else if (this._spriteAtlas !== null) {
           drawCharacterSprite(
@@ -4597,26 +5713,15 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
             player,
             pose,
             this._tick * 60,
-            frameX,
-            frameY,
-            AVATAR_WIDTH,
-            avatarHeight,
-            this.motionOffset(player)
+            frame.x,
+            frame.y,
+            frame.width,
+            frame.height,
+            combinedMotion
           );
-        } else {
-          const spriteTop = CHARACTER_SPRITE_BOUNDS.top * CHARACTER_PIXEL_SIZE;
-          const spriteHeight = (CHARACTER_SPRITE_BOUNDS.bottom - CHARACTER_SPRITE_BOUNDS.top) * CHARACTER_PIXEL_SIZE;
-          ctx.translate(
-            frameX + AVATAR_WIDTH / 2,
-            frameY + (avatarHeight - spriteHeight) / 2 - spriteTop
-          );
-          const motion = this.motionOffset(player);
-          if (motion !== void 0) ctx.translate(motion.x, motion.y);
-          drawPixelCharacter(ctx, 0, 0, isPlayer, pose, this._tick * 60);
         }
         ctx.restore();
       };
-      const transition = this.transitions[player];
       if (transition === void 0) drawPose(expression, 1);
       else {
         const t = Math.min(1, transition.elapsed / transition.duration);
@@ -4624,79 +5729,74 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         drawPose(transition.from, 1 - weight);
         drawPose(expression, weight);
       }
-      const labelX = isPlayer ? frameX : frameX + AVATAR_WIDTH;
-      ctx.textAlign = isPlayer ? "left" : "right";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = PLAYER_COLOR[player];
-      ctx.font = `bold 11px ${THEME.font}`;
-      ctx.fillText(PLAYER_LABEL[player], labelX, frameY + avatarHeight + 12);
-      ctx.fillStyle = TEXT_COLOR;
-      ctx.font = `bold 12px ${THEME.font}`;
-      ctx.fillText(`得分 ${this._scores[player]}`, labelX, frameY + avatarHeight + 26);
-      if (isCurrent) {
-        ctx.fillStyle = this._isExtraTurn ? EXTRA_TURN_COLOR : ACTIVE_COLOR;
-        ctx.font = `bold 9px ${THEME.font}`;
-        ctx.fillText(this._isExtraTurn ? "连动行动中" : "行动中", labelX, frameY + avatarHeight + 40);
+      if (castGlowAlpha > 0.01 && castGlowColor !== null) {
+        const palm = this.getPalmPosition(player);
+        drawCharacterSoftAura(
+          ctx,
+          palm.x + (combinedMotion?.x ?? 0),
+          palm.y + (combinedMotion?.y ?? 0),
+          frame.width * 0.16,
+          frame.width * 0.16,
+          castGlowColor,
+          castGlowAlpha * 0.9
+        );
+      }
+      if (hurtFlash > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha *= Math.min(0.28, hurtFlash * 0.28);
+        const flashX = chestPos.x + (combinedMotion?.x ?? 0);
+        const flashY = chestPos.y + (combinedMotion?.y ?? 0);
+        const flashR = frame.width * 0.24;
+        if (typeof ctx.createRadialGradient === "function") {
+          const flash = ctx.createRadialGradient(flashX, flashY, 0, flashX, flashY, flashR);
+          flash.addColorStop(0, "rgba(255, 255, 255, 0.58)");
+          flash.addColorStop(0.5, "rgba(255, 210, 196, 0.22)");
+          flash.addColorStop(1, "rgba(255, 255, 255, 0)");
+          ctx.fillStyle = flash;
+        } else {
+          ctx.fillStyle = "rgba(255, 232, 224, 0.35)";
+        }
+        ctx.beginPath();
+        ctx.arc(flashX, flashY, flashR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
       const bubble = this._bubbles[player];
       if (bubble !== null) {
-        this.drawBubble(ctx, player, frameX, frameY, bubble.text);
+        this.drawBubble(ctx, frame, bubble.text);
       }
       ctx.restore();
     }
-    /** 气泡：挂在头像上方，宽度夹在头像列与居中回合条之间，文本超宽时截断。 */
-    drawBubble(ctx, player, frameX, frameY, text) {
-      const isPlayer = player === "P1";
-      const maxWidth = this._width / 2 - SIDE_MARGIN - AVATAR_WIDTH - 12;
+    /** 气泡：挂在阵心角色头顶上方，限宽在视口内。 */
+    drawBubble(ctx, frame, text) {
+      const maxWidth = Math.max(96, this._width * 0.46);
       const fontSize = 10;
       const label = truncateToWidth(text, maxWidth - 12, fontSize);
       const width = estimateTextWidth(label, fontSize) + 12;
       const height = 20;
-      const x = isPlayer ? Math.min(frameX, Math.max(SIDE_MARGIN, frameX + AVATAR_WIDTH - width)) : Math.max(frameX + AVATAR_WIDTH - width, this._width - SIDE_MARGIN - width);
-      const y = frameY - height - 4;
+      const x = Math.max(
+        SIDE_MARGIN,
+        Math.min(this._width - SIDE_MARGIN - width, frame.centerX - width / 2)
+      );
+      const minY = this._safeTop + 56;
+      const y = Math.max(minY, frame.y - height - 2);
       drawPanel(ctx, x, y, width, height, EXTRA_TURN_COLOR);
-      drawPixelRect(ctx, x, y, width, 2, EXTRA_TURN_COLOR);
       ctx.fillStyle = TEXT_COLOR;
       ctx.font = `${fontSize}px ${THEME.font}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(label, x + width / 2, y + height / 2 + 1);
     }
-    /** 横幅：主文案（12px，最多两行）+ 副文案（9px，最多两行）。 */
-    drawBanner(ctx) {
-      if (this._bannerText === "" && this._bannerSubText === "") {
-        return;
-      }
-      const x = SIDE_MARGIN + AVATAR_WIDTH + BANNER_GAP;
-      const width = Math.max(80, this._width - 2 * x);
-      const y = this._safeTop + TOP_BAR_HEIGHT + 4;
-      ctx.save();
-      drawPanel(ctx, x, y, width, this._compact ? 64 : BANNER_HEIGHT, PANEL_BORDER);
-      const textWidth = width - 16;
-      const mainLines = wrapText(this._bannerText, textWidth, 13, this._compact ? 1 : 2);
-      const subLines = wrapText(this._bannerSubText, textWidth, 11, this._compact ? 2 : 4);
-      const mainLineHeight = 16;
-      const subLineHeight = 14;
-      const blockHeight = mainLines.length * mainLineHeight + subLines.length * subLineHeight;
-      let cursor = y + ((this._compact ? 64 : BANNER_HEIGHT) - blockHeight) / 2 + mainLineHeight / 2;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = TEXT_COLOR;
-      ctx.font = `bold 13px ${THEME.font}`;
-      for (const line of mainLines) {
-        ctx.fillText(line, x + width / 2, cursor);
-        cursor += mainLineHeight;
-      }
-      ctx.fillStyle = MUTED_COLOR;
-      ctx.font = `11px ${THEME.font}`;
-      for (const line of subLines) {
-        ctx.fillText(line, x + width / 2, cursor);
-        cursor += subLineHeight;
-      }
-      ctx.restore();
-    }
   }
   const PLAYER_IDS = ["P1", "P2"];
+  const WUXING_ORDER = [
+    WuXing.WOOD,
+    WuXing.FIRE,
+    WuXing.EARTH,
+    WuXing.METAL,
+    WuXing.WATER
+  ];
   function wrapText(text, maxWidth, fontSize, maxLines) {
     if (text === "") {
       return [];
@@ -4763,6 +5863,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
     return `${chars.join("")}…`;
   }
+  const ACTION_RESULT_COLLAPSED_HEIGHT = 32;
+  const RESULT_FONT_SIZE = 12;
+  const RESULT_LINE_HEIGHT = 20;
   const LEVEL_LABEL = {
     [-1]: "道损",
     0: "虚空",
@@ -4797,6 +5900,82 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   function describeNodeChange(change) {
     return `${change.player === "P1" ? "你" : "天道"}·${WUXING_PALETTE[change.element].name}${change.polarity === Polarity.YIN ? "阴" : "阳"} ${LEVEL_LABEL[change.before]}→${LEVEL_LABEL[change.after]}`;
   }
+  function describeCompactNodeChange(change) {
+    const delta = change.after - change.before;
+    const deltaLabel = delta >= 0 ? `+${delta}` : String(delta);
+    const side = change.polarity === Polarity.YIN ? "阴" : "阳";
+    const who = change.player === "P1" ? "己" : "敌";
+    return `${who}${WUXING_PALETTE[change.element].name}${side} ${deltaLabel}`;
+  }
+  function formatPolarityDeltaList(changes) {
+    if (changes.length === 0) return "";
+    const elemName = WUXING_PALETTE[changes[0].element].name;
+    if (changes.length === 1) {
+      const c = changes[0];
+      const delta = c.after - c.before;
+      const deltaStr = delta >= 0 ? `+${delta}` : String(delta);
+      return `${elemName}${c.polarity === Polarity.YIN ? "阴" : "阳"}${deltaStr}`;
+    }
+    const parts = changes.map((c) => {
+      const delta = c.after - c.before;
+      const deltaStr = delta >= 0 ? `+${delta}` : String(delta);
+      return `${c.polarity === Polarity.YIN ? "阴" : "阳"}${deltaStr}`;
+    });
+    return `${elemName}${parts.join("、")}`;
+  }
+  function describeActionPreview(action, before, after) {
+    const changes = changedNodes(before, after);
+    const tianGan = before.currentTianGan;
+    const label = ACTION_LABEL[action.actionType];
+    switch (action.actionType) {
+      case ActionType.PASS:
+        return `${label}：无有效落点，过牌流转`;
+      case ActionType.AUTO:
+      case ActionType.CONVERT:
+      case ActionType.TRANS:
+      case ActionType.DISSIPATE: {
+        const c = changes[0];
+        if (c === void 0) return `${label}：目标阴阳未变`;
+        const delta = c.after - c.before;
+        const deltaStr = delta >= 0 ? `+${delta}` : String(delta);
+        const side = c.polarity === Polarity.YIN ? "阴" : "阳";
+        return `${label}：己方${WUXING_PALETTE[c.element].name}${side} ${deltaStr}`;
+      }
+      case ActionType.ATK: {
+        const c = changes[0];
+        if (c === void 0) return `${label}：敌方已双损无变化`;
+        const delta = c.after - c.before;
+        const deltaStr = delta >= 0 ? `+${delta}` : String(delta);
+        const side = c.polarity === Polarity.YIN ? "阴" : "阳";
+        return `${label}：攻敌${WUXING_PALETTE[c.element].name}${side} ${deltaStr}`;
+      }
+      case ActionType.BURST: {
+        const srcElem = action.sourceElement ?? tianGan?.element ?? WuXing.WOOD;
+        const consumePol = action.consumePolarity ?? Polarity.YIN;
+        const srcSide = consumePol === Polarity.YIN ? "阴" : "阳";
+        const targetElem = getActionTargetElement(action, tianGan?.element);
+        const targetChanges = changes.filter(
+          (c) => c.player === action.player && c.element === targetElem
+        );
+        const consumeText = `先耗${WUXING_PALETTE[srcElem].name}${srcSide}-1`;
+        if (targetChanges.length === 0) return `${label}：${consumeText}，目标阴阳未变`;
+        const hasNegative = targetChanges.some((c) => c.after < c.before);
+        const verb = hasNegative ? "再使己方" : "再增己方";
+        return `${label}：${consumeText}，${verb}${formatPolarityDeltaList(targetChanges)}`;
+      }
+      case ActionType.BURST_ATK: {
+        const srcElem = action.sourceElement ?? tianGan?.element ?? WuXing.WOOD;
+        const consumePol = action.consumePolarity ?? Polarity.YANG;
+        const srcSide = consumePol === Polarity.YIN ? "阴" : "阳";
+        const targetElem = getActionTargetElement(action, tianGan?.element);
+        const opp = action.player === "P1" ? "P2" : "P1";
+        const targetChanges = changes.filter((c) => c.player === opp && c.element === targetElem);
+        const consumeText = `先耗${WUXING_PALETTE[srcElem].name}${srcSide}-1`;
+        if (targetChanges.length === 0) return `${label}：${consumeText}，敌方已双损无变化`;
+        return `${label}：${consumeText}，再攻敌${formatPolarityDeltaList(targetChanges)}`;
+      }
+    }
+  }
   class ActionResultView extends Container {
     constructor(width) {
       super();
@@ -4805,15 +5984,39 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       __publicField(this, "note");
       __publicField(this, "width");
       __publicField(this, "expanded", false);
+      __publicField(this, "_mode", "idle");
+      __publicField(this, "previewText", "");
+      __publicField(this, "fadeTimer", 0);
+      __publicField(this, "fadeDuration", 0);
       this.width = width;
       this.visible = false;
       this.onTap = () => {
+        if (this._mode !== "result" || this.isFading) {
+          return false;
+        }
         this.expanded = !this.expanded;
         this.reflow();
         return true;
       };
     }
+    get mode() {
+      return this._mode;
+    }
+    get isFading() {
+      return this.fadeDuration > 0;
+    }
+    get isPreview() {
+      return this._mode === "preview";
+    }
+    get currentText() {
+      return this.summaryText();
+    }
     setResult(actor, action, stem, changes, note) {
+      this._mode = "result";
+      this.previewText = "";
+      this.fadeTimer = 0;
+      this.fadeDuration = 0;
+      this.alpha = 1;
       this.title = `上一招 · ${actor === "P1" ? "你" : "天道"}用${stem} · ${action === "showdown" ? "天命抽牌" : ACTION_LABEL[action]}`;
       this.changes = [...changes];
       this.note = note;
@@ -4821,181 +6024,191 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this.visible = true;
       this.reflow();
     }
+    /** 悬停/按住操作按钮时在底部栏同步显示当前预览动作说明。 */
+    setPreview(text) {
+      this._mode = "preview";
+      this.previewText = text;
+      this.title = "";
+      this.changes = [];
+      this.note = void 0;
+      this.expanded = false;
+      this.fadeTimer = 0;
+      this.fadeDuration = 0;
+      this.alpha = 1;
+      this.visible = true;
+      this.reflow();
+    }
+    /** 仅在处于预览态时清空底部栏，避免误清已结算战报。 */
+    clearPreview() {
+      if (this._mode === "preview") {
+        this.reset();
+      }
+    }
+    /** 回合进入新天干阶段时平滑淡出旧战报；duration <= 0 时立即清空。 */
+    fadeOut(duration = 0.18) {
+      if (this._mode !== "result" || !this.visible) {
+        return;
+      }
+      if (duration <= 0) {
+        this.reset();
+        return;
+      }
+      this.expanded = false;
+      this.fadeTimer = 0;
+      this.fadeDuration = duration;
+      this.reflow();
+    }
+    /** 立即清空仍在展示或淡出中的旧战报（保留预览态不被误清）。 */
+    clearResult() {
+      if (this._mode === "result") {
+        this.reset();
+      }
+    }
+    update(dt) {
+      if (this.fadeDuration <= 0) {
+        return;
+      }
+      this.fadeTimer += dt;
+      const progress = Math.min(1, this.fadeTimer / this.fadeDuration);
+      this.alpha = 1 - progress;
+      if (progress >= 1) {
+        this.reset();
+      }
+    }
     reset() {
+      this._mode = "idle";
+      this.previewText = "";
+      this.fadeTimer = 0;
+      this.fadeDuration = 0;
+      this.alpha = 1;
       this.visible = false;
       this.title = "";
       this.changes = [];
+      this.note = void 0;
       this.expanded = false;
     }
     resize(width) {
       this.width = width;
       this.reflow();
     }
+    summaryText() {
+      if (this._mode === "preview") {
+        return this.previewText;
+      }
+      if (this._mode === "idle") {
+        return "";
+      }
+      const shortTitle = this.title.replace(/^上一招\s*·\s*/, "");
+      let detail;
+      if (this.changes.length === 0) {
+        detail = this.note ?? "无节点变化";
+      } else {
+        const changesText = this.changes.map(describeCompactNodeChange).join("、");
+        detail = this.note ? `${changesText}（${this.note}）` : changesText;
+      }
+      return `${shortTitle} ｜ ${detail}`;
+    }
+    expandedLines() {
+      const lines = this.changes.length === 0 ? ["未改变任何阴阳状态"] : this.changes.map(describeNodeChange);
+      if (this.note) lines.unshift(this.note);
+      return lines;
+    }
     reflow() {
-      const height = this.expanded ? 32 + Math.max(1, this.changes.length + (this.note ? 1 : 0)) * 18 : 34;
-      this.hitArea = { x: 0, y: 34 - height, width: this.width, height };
+      if (this.expanded) {
+        const lines = this.expandedLines();
+        const maxLineW = Math.max(
+          estimateTextWidth(`${this.title}  收起`, RESULT_FONT_SIZE),
+          ...lines.map((line) => estimateTextWidth(line, RESULT_FONT_SIZE))
+        );
+        const pillWidth2 = Math.min(this.width, Math.max(228, Math.round(maxLineW + 40)));
+        const pillX2 = Math.round((this.width - pillWidth2) / 2);
+        const height = 36 + Math.max(1, lines.length) * RESULT_LINE_HEIGHT;
+        this.hitArea = {
+          x: pillX2,
+          y: ACTION_RESULT_COLLAPSED_HEIGHT - height,
+          width: pillWidth2,
+          height
+        };
+        return;
+      }
+      const summary = this.summaryText();
+      const pillWidth = Math.min(
+        this.width,
+        Math.max(180, Math.round(estimateTextWidth(summary, RESULT_FONT_SIZE) + 36))
+      );
+      const pillX = Math.round((this.width - pillWidth) / 2);
+      this.hitArea = {
+        x: pillX,
+        y: 0,
+        width: pillWidth,
+        height: ACTION_RESULT_COLLAPSED_HEIGHT
+      };
+    }
+    drawCapsuleRect(ctx, x, y, width, height, radius, fillColor, strokeColor) {
+      const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+      ctx.beginPath();
+      if (typeof ctx.roundRect === "function") {
+        ctx.roundRect(x, y, width, height, r);
+      } else {
+        ctx.rect(x, y, width, height);
+      }
+      ctx.fillStyle = fillColor;
+      ctx.fill();
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
     renderSelf(ctx) {
       const area = this.hitArea;
-      drawPanel(ctx, 0, area.y, this.width, area.height, THEME.edge, THEME.deep);
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ctx.font = `11px ${THEME.font}`;
-      ctx.fillStyle = THEME.muted;
-      ctx.fillText(this.title, 9, area.y + 10);
-      ctx.fillStyle = THEME.ivory;
+      ctx.save();
       if (this.expanded) {
-        const lines = this.changes.length === 0 ? ["未改变任何阴阳状态"] : this.changes.map(describeNodeChange);
-        if (this.note) lines.unshift(this.note);
-        lines.forEach((line, index) => ctx.fillText(line, 9, area.y + 32 + index * 18));
-        ctx.textAlign = "right";
-        ctx.fillStyle = THEME.muted;
-        ctx.fillText("收起", this.width - 9, area.y + 10);
-      } else {
-        const first = this.changes[0];
-        ctx.fillText(
-          this.note ?? (first === void 0 ? "未改变任何阴阳状态" : describeNodeChange(first)),
-          9,
-          25
+        this.drawCapsuleRect(
+          ctx,
+          area.x,
+          area.y,
+          area.width,
+          area.height,
+          14,
+          "rgba(10, 26, 33, 0.78)",
+          "rgba(216, 184, 118, 0.36)"
         );
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.font = `${RESULT_FONT_SIZE}px ${THEME.font}`;
+        ctx.fillStyle = THEME.muted;
+        ctx.fillText(this.title, area.x + 16, area.y + 14);
         ctx.textAlign = "right";
         ctx.fillStyle = THEME.jade;
-        ctx.fillText(
-          this.changes.length > 1 ? `${this.changes.length}处 · 展开` : "查看",
-          this.width - 9,
-          25
+        ctx.fillText("收起", area.x + area.width - 16, area.y + 14);
+        ctx.textAlign = "left";
+        ctx.fillStyle = THEME.ivory;
+        const lines = this.expandedLines();
+        lines.forEach(
+          (line, index) => ctx.fillText(line, area.x + 16, area.y + 36 + index * RESULT_LINE_HEIGHT)
         );
-      }
-    }
-  }
-  function drawSoftGlow(ctx, x, y, radius, color, alpha) {
-    if (typeof ctx.createRadialGradient !== "function" || radius <= 0) return;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
-    g.addColorStop(0, "#ffffff");
-    g.addColorStop(0.28, color);
-    g.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.save();
-    ctx.globalAlpha *= alpha;
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-  function drawFourPointStar(ctx, size, color, alpha) {
-    drawSoftGlow(ctx, 0, 0, size, color, alpha * 0.7);
-    ctx.save();
-    ctx.globalAlpha *= alpha;
-    ctx.fillStyle = color;
-    ctx.fillRect(-size, -size * 0.08, size * 2, size * 0.16);
-    ctx.fillRect(-size * 0.08, -size, size * 0.16, size * 2);
-    ctx.beginPath();
-    ctx.arc(0, 0, Math.max(0.1, size * 0.24), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-  function drawActionAura(ctx, action, progress, radius, color, impact = false) {
-    const p = Math.max(0, Math.min(1, progress));
-    const inv = 1 - p;
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineCap = "round";
-    ctx.lineWidth = action === ActionType.BURST_ATK ? 2.6 : 1.8;
-    const turn = p * Math.PI * 2;
-    const ring = (r, start = 0, sweep = Math.PI * 2) => {
-      ctx.beginPath();
-      ctx.arc(0, 0, Math.max(0.1, r), start, start + sweep);
-      ctx.stroke();
-    };
-    switch (action) {
-      case ActionType.AUTO:
-      case ActionType.CONVERT: {
-        drawSoftGlow(ctx, 0, 0, radius * (impact ? 1.25 : 0.9), color, impact ? inv * 0.75 : 0.45);
-        if (impact) {
-          ctx.globalAlpha *= inv;
-          ring(radius * (0.35 + p * 0.75));
-          drawFourPointStar(ctx, radius * 0.75 * (1 - p * 0.5), "#ffffff", inv * 0.85);
-        } else {
-          ring(radius * 0.78, turn, Math.PI * 0.85);
-          ring(radius * 0.78, turn + Math.PI, Math.PI * 0.85);
-        }
-        break;
-      }
-      case ActionType.TRANS: {
-        drawSoftGlow(ctx, 0, 0, radius * 0.95, color, impact ? inv * 0.7 : 0.42);
-        for (let i = 0; i < 5; i++) {
-          const a = turn * 0.4 + i * Math.PI * 2 / 5;
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.quadraticCurveTo(
-            Math.cos(a + 0.55) * radius * 0.75,
-            Math.sin(a + 0.55) * radius * 0.75,
-            Math.cos(a) * radius,
-            Math.sin(a) * radius
-          );
-          ctx.stroke();
-        }
-        break;
-      }
-      case ActionType.BURST: {
-        drawSoftGlow(ctx, 0, 0, radius * (impact ? 1.45 : 1.1), color, impact ? inv * 0.85 : 0.55);
-        if (impact) {
-          ctx.globalAlpha *= inv;
-          ring(radius * (0.3 + p * 0.85));
-          ring(radius * (0.18 + p * 0.55));
-          drawFourPointStar(ctx, radius * 0.95 * (1 - p * 0.4), "#ffffff", inv);
-        } else {
-          ring(radius);
-          ring(radius * 0.62, turn, Math.PI * 1.75);
-        }
-        break;
-      }
-      case ActionType.ATK:
-      case ActionType.BURST_ATK: {
-        const isHeavy = action === ActionType.BURST_ATK;
-        drawSoftGlow(
+      } else {
+        const isPreview = this._mode === "preview";
+        this.drawCapsuleRect(
           ctx,
-          0,
-          0,
-          radius * (impact ? isHeavy ? 1.6 : 1.3 : 1),
-          color,
-          impact ? inv * 0.9 : 0.5
+          area.x,
+          area.y,
+          area.width,
+          area.height,
+          area.height / 2,
+          isPreview ? "rgba(10, 28, 34, 0.72)" : "rgba(10, 26, 33, 0.54)",
+          isPreview ? "rgba(128, 214, 186, 0.52)" : "rgba(216, 184, 118, 0.32)"
         );
-        if (impact) {
-          ctx.globalAlpha *= inv;
-          ring(radius * (0.28 + p * 0.85));
-          if (isHeavy && p > 0.25) {
-            ring(radius * ((p - 0.25) / 0.75));
-          }
-          drawFourPointStar(ctx, radius * (isHeavy ? 1.15 : 0.85) * (1 - p * 0.4), "#ffffff", inv);
-        } else {
-          ctx.beginPath();
-          ctx.arc(0, 0, radius * 0.85, -Math.PI * 0.45, Math.PI * 0.45, false);
-          ctx.quadraticCurveTo(
-            radius * 0.22,
-            0,
-            Math.cos(-Math.PI * 0.45) * radius * 0.85,
-            Math.sin(-Math.PI * 0.45) * radius * 0.85
-          );
-          ctx.closePath();
-          ctx.fill();
-        }
-        break;
+        const summary = this.summaryText();
+        const maxTextWidth = Math.max(80, area.width - 24);
+        const fontSize = estimateTextWidth(summary, RESULT_FONT_SIZE) > maxTextWidth ? 11 : RESULT_FONT_SIZE;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = `${fontSize}px ${THEME.font}`;
+        ctx.fillStyle = isPreview ? "#d6fff0" : THEME.ivory;
+        ctx.fillText(summary, area.x + area.width / 2, area.y + area.height / 2);
       }
-      case ActionType.DISSIPATE:
-      case ActionType.PASS: {
-        ctx.globalAlpha *= inv * 0.85;
-        for (let i = 0; i < 8; i++) {
-          const a = i * Math.PI / 4 + turn * 0.15;
-          const r = radius * (0.3 + p * 0.75);
-          drawSoftGlow(ctx, Math.cos(a) * r, Math.sin(a) * r, radius * 0.16, color, inv);
-        }
-        break;
-      }
+      ctx.restore();
     }
-    ctx.restore();
   }
   const EASINGS = {
     /** 线性：进度即比例。 */
@@ -5115,13 +6328,12 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
   }
   const DEFAULT_ENTRANCE_DURATION = 0.8;
   const DEFAULT_FLIGHT_DURATION = 0.55;
-  const DEFAULT_IMPACT_DURATION = 0.35;
+  const DEFAULT_IMPACT_DURATION = 0.44;
   const TICK_RATE = 60;
   const METEOR_ARC = 34;
   const SERPENTINE_AMPLITUDE = 16;
   const SERPENTINE_WAVES = 3;
   const IMPACT_MAX_RADIUS = 46;
-  const ABSORB_SHRINK = 0.45;
   class RuneFlightView extends Container {
     constructor(options) {
       super();
@@ -5132,6 +6344,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       __publicField(this, "flightDuration");
       __publicField(this, "impactDuration");
       __publicField(this, "vortex");
+      __publicField(this, "centerRune");
       __publicField(this, "rune");
       __publicField(this, "ripple");
       /** 入场补间写入的进度（0~1），符文透明度与缩放是它的纯投影。 */
@@ -5149,8 +6362,22 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       __publicField(this, "flight", null);
       __publicField(this, "flightOnComplete");
       __publicField(this, "actionType", null);
+      __publicField(this, "caster", null);
+      __publicField(this, "customFrom", null);
       __publicField(this, "targetSlot", null);
       __publicField(this, "secondaryTarget", null);
+      __publicField(this, "sourceElement", null);
+      __publicField(this, "palmOrigin", { x: 0, y: 0 });
+      __publicField(this, "targetPos", { x: 0, y: 0 });
+      __publicField(this, "bodyTarget", null);
+      __publicField(this, "hitBall", false);
+      __publicField(this, "hitBody", false);
+      __publicField(this, "stage1HitsBall", false);
+      __publicField(this, "releaseRatio", 0.4);
+      __publicField(this, "burstDrainFired", false);
+      __publicField(this, "burstFirstHitFired", false);
+      __publicField(this, "pass1Overload", false);
+      __publicField(this, "pass2Overload", false);
       this.board = options.board;
       this.centerX = options.centerX ?? 0;
       this.centerY = options.centerY ?? 0;
@@ -5160,11 +6387,18 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this.vortex = new QiVortexNode();
       this.vortex.visible = false;
       this.addChild(this.vortex);
-      this.rune = new RuneNode();
-      this.rune.radius = Math.max(
+      const initialRadius = Math.max(
         8,
         Math.min(25, this.board.layout.innerRadius - this.board.layout.sealSize - 3)
       );
+      this.centerRune = new CenterRuneNode();
+      this.centerRune.radius = initialRadius;
+      this.centerRune.x = this.centerX;
+      this.centerRune.y = this.centerY;
+      this.centerRune.visible = false;
+      this.addChild(this.centerRune);
+      this.rune = new RuneNode();
+      this.rune.radius = initialRadius;
       this.rune.x = this.centerX;
       this.rune.y = this.centerY;
       this.rune.visible = false;
@@ -5175,12 +6409,16 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
     /** Reproject through BoardView on resize; waiting glyphs and in-flight targets share its geometry. */
     syncCenter() {
-      this.rune.radius = Math.max(
+      const r = Math.max(
         8,
-        Math.min(25, this.board.layout.innerRadius - this.board.layout.sealSize - 16)
+        Math.min(28, this.board.layout.innerRadius - this.board.layout.sealSize - 12)
       );
+      this.rune.radius = r;
+      this.centerRune.radius = r;
       this.centerX = this.board.layout.centerX;
       this.centerY = this.board.layout.centerY;
+      this.centerRune.x = this.centerX;
+      this.centerRune.y = this.centerY;
       if (this._phase === "entering" || this._phase === "ready") {
         this.rune.x = this.centerX;
         this.rune.y = this.centerY;
@@ -5211,24 +6449,443 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this.flight = null;
       this.entranceOnComplete = void 0;
       this.flightOnComplete = void 0;
+      this.caster = null;
+      this.customFrom = null;
+      this.sourceElement = null;
+      this.bodyTarget = null;
+      this.hitBall = false;
+      this.hitBody = false;
+      this.stage1HitsBall = false;
+      this.burstDrainFired = false;
+      this.burstFirstHitFired = false;
+      this.pass1Overload = false;
+      this.pass2Overload = false;
+      this.rune.isFlying = false;
       this.rune.visible = false;
+      this.centerRune.visible = false;
+      this.centerRune.alpha = 0;
       this.ripple.visible = false;
       this._phase = "hidden";
     }
     renderSelf(ctx) {
-      if (this._phase === "impact" && this.secondaryTarget !== null && this.ripple.showImpact) {
+      if (this._phase === "flying") {
+        const t = this.flightState.progress;
+        if (this.actionType === ActionType.DISSIPATE) {
+          const tremorX = Math.sin(t * 95) * 2.5 * t;
+          const tremorY = Math.cos(t * 78) * 2.5 * t;
+          ctx.save();
+          ctx.translate(this.targetPos.x + tremorX, this.targetPos.y + tremorY);
+          drawDissipateOverload(ctx, t, 26, true);
+          ctx.restore();
+        } else if (this.actionType === ActionType.ATK || this.actionType === ActionType.BURST_ATK) {
+          const isBurstAtk = this.actionType === ActionType.BURST_ATK;
+          const release = this.releaseRatio;
+          if (isBurstAtk && this.sourceElement !== null && this.caster !== null) {
+            const srcSlot = this.board.getSlot(this.caster, this.sourceElement, Polarity.YANG);
+            const srcColor = WUXING_PALETTE[this.sourceElement].light;
+            const drainEnd = Math.min(0.32, release * 0.86);
+            if (t < drainEnd) {
+              const pIn = EASINGS.inOutQuad(Math.max(0, Math.min(1, t / drainEnd)));
+              this.drawCurvedStream(
+                ctx,
+                srcSlot.x,
+                srcSlot.y,
+                this.palmOrigin.x,
+                this.palmOrigin.y,
+                pIn,
+                srcColor,
+                -24,
+                0.95,
+                "intoBody"
+              );
+            }
+            if (t >= drainEnd * 0.65 && t < Math.min(1, release + 0.08)) {
+              const span = Math.max(0.05, Math.min(1, release + 0.08) - drainEnd * 0.65);
+              const gatherP = (t - drainEnd * 0.65) / span;
+              drawCharacterSoftAura(
+                ctx,
+                this.palmOrigin.x,
+                this.palmOrigin.y,
+                24,
+                24,
+                "#ffd875",
+                0.44 * Math.sin(gatherP * Math.PI)
+              );
+            }
+          }
+          if (t >= release && t < Math.min(1, release + 0.35)) {
+            const ringP = EASINGS.outQuad((t - release) / Math.min(0.35, 1 - release));
+            drawPalmBurstRing(
+              ctx,
+              this.palmOrigin.x,
+              this.palmOrigin.y,
+              ringP,
+              isBurstAtk ? 34 : 26,
+              isBurstAtk ? "#ff7b3a" : "#ffd875",
+              isBurstAtk
+            );
+          }
+          if (isBurstAtk && t >= release) {
+            const launch2 = burstSecondWaveRatio(release);
+            if (t >= launch2 && t < Math.min(1, launch2 + 0.3)) {
+              const ring2P = EASINGS.outQuad((t - launch2) / Math.min(0.3, 1 - launch2));
+              drawPalmBurstRing(
+                ctx,
+                this.palmOrigin.x,
+                this.palmOrigin.y,
+                ring2P,
+                36,
+                "#ff6338",
+                true
+              );
+            }
+            const wave1End = !this.stage1HitsBall && this.bodyTarget !== null ? this.bodyTarget : this.targetPos;
+            const dx = wave1End.x - this.palmOrigin.x;
+            const dy = wave1End.y - this.palmOrigin.y;
+            const angle = Math.atan2(dy, dx);
+            const span = 1 - release;
+            const hit1 = release + span * 0.48;
+            const shatterEnd = Math.min(1, hit1 + 0.24);
+            if (t < hit1) {
+              const p1 = EASINGS.outQuad((t - release) / (hit1 - release));
+              const w1x = this.palmOrigin.x + dx * p1;
+              const w1y = this.palmOrigin.y + dy * p1;
+              drawCrescentWave(
+                ctx,
+                w1x,
+                w1y,
+                angle,
+                Math.max(16, this.rune.radius * 1.1),
+                "#ffd875",
+                "#fff8d6",
+                false,
+                1 - 0.2 * p1
+              );
+            } else if (t < shatterEnd) {
+              const shatterP = EASINGS.outQuad((t - hit1) / (shatterEnd - hit1));
+              if (this.stage1HitsBall) {
+                const elemColor = this.targetSlot !== null ? WUXING_PALETTE[this.targetSlot.element].light : "#ffd875";
+                ctx.save();
+                ctx.translate(this.targetPos.x, this.targetPos.y);
+                drawShieldShatter(ctx, shatterP, 34, elemColor, "#fff8d6");
+                ctx.restore();
+              } else if (this.bodyTarget !== null) {
+                drawPalmBurstRing(ctx, wave1End.x, wave1End.y, shatterP, 28, "#ffd875", false);
+              }
+            }
+          }
+        } else if (isRefinementAction(this.actionType) && this.caster !== null) {
+          const targetColor = this.targetSlot !== null ? WUXING_PALETTE[this.targetSlot.element].light : "#b8f7d4";
+          const stemColor = this._tianGan !== null ? WUXING_PALETTE[this._tianGan.element].light : targetColor;
+          if (this.actionType === ActionType.AUTO) {
+            if (t < 0.44) {
+              const pIn = EASINGS.inOutQuad(Math.max(0, Math.min(1, t / 0.44)));
+              this.drawCurvedStream(
+                ctx,
+                this.centerX,
+                this.centerY,
+                this.palmOrigin.x,
+                this.palmOrigin.y,
+                pIn,
+                stemColor,
+                -22,
+                1,
+                "intoBody"
+              );
+            }
+            if (t >= 0.24 && t < 0.72) {
+              const glowP = (t - 0.24) / 0.48;
+              drawCharacterSoftAura(
+                ctx,
+                this.palmOrigin.x,
+                this.palmOrigin.y,
+                24,
+                24,
+                stemColor,
+                0.48 * Math.sin(glowP * Math.PI)
+              );
+            }
+            if (t >= 0.48) {
+              const pOut = EASINGS.inOutQuad(Math.max(0, Math.min(1, (t - 0.48) / 0.52)));
+              this.drawCurvedStream(
+                ctx,
+                this.palmOrigin.x,
+                this.palmOrigin.y,
+                this.targetPos.x,
+                this.targetPos.y,
+                pOut,
+                targetColor,
+                24,
+                1,
+                "fromBody"
+              );
+            }
+          } else if (this.actionType === ActionType.CONVERT) {
+            const origPolarity = this._tianGan?.polarity ?? Polarity.YANG;
+            const origColor = origPolarity === Polarity.YANG ? "#ffd875" : "#7ce8ff";
+            const oppColor = origPolarity === Polarity.YANG ? "#7ce8ff" : "#ffd875";
+            if (t < 0.44) {
+              const pIn = EASINGS.inOutQuad(Math.max(0, Math.min(1, t / 0.44)));
+              this.drawCurvedStream(
+                ctx,
+                this.centerX,
+                this.centerY,
+                this.palmOrigin.x,
+                this.palmOrigin.y,
+                pIn,
+                origColor,
+                -22,
+                1,
+                "intoBody"
+              );
+            }
+            if (t >= 0.24 && t < 0.72) {
+              const glowP = (t - 0.24) / 0.48;
+              const flipP = EASINGS.inOutQuad(Math.max(0, Math.min(1, (t - 0.26) / 0.44)));
+              const blendedColor = lerpHexColor(origColor, oppColor, flipP);
+              const auraAlpha = 0.54 * Math.sin(glowP * Math.PI);
+              drawCharacterSoftAura(
+                ctx,
+                this.palmOrigin.x,
+                this.palmOrigin.y,
+                26,
+                26,
+                blendedColor,
+                auraAlpha
+              );
+              ctx.save();
+              ctx.globalCompositeOperation = "lighter";
+              ctx.globalAlpha *= auraAlpha * 0.85;
+              ctx.strokeStyle = blendedColor;
+              ctx.lineWidth = 1.6;
+              const spin = flipP * Math.PI * 1.5;
+              ctx.beginPath();
+              ctx.arc(this.palmOrigin.x, this.palmOrigin.y, 13, spin, spin + Math.PI * 0.85);
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.arc(
+                this.palmOrigin.x,
+                this.palmOrigin.y,
+                13,
+                spin + Math.PI,
+                spin + Math.PI * 1.85
+              );
+              ctx.stroke();
+              ctx.restore();
+            }
+            if (t >= 0.48) {
+              const pOut = EASINGS.inOutQuad(Math.max(0, Math.min(1, (t - 0.48) / 0.52)));
+              this.drawCurvedStream(
+                ctx,
+                this.palmOrigin.x,
+                this.palmOrigin.y,
+                this.targetPos.x,
+                this.targetPos.y,
+                pOut,
+                oppColor,
+                24,
+                1,
+                "fromBody"
+              );
+            }
+          } else {
+            const srcElem = this.sourceElement ?? this._tianGan?.element ?? WuXing.WOOD;
+            const srcColor = WUXING_PALETTE[srcElem].light;
+            const srcSlot = this.board.getSlot(
+              this.caster,
+              srcElem,
+              this._tianGan?.polarity ?? Polarity.YANG
+            );
+            if (t < 0.3) {
+              const pTouch = EASINGS.inOutQuad(Math.max(0, Math.min(1, t / 0.295)));
+              this.drawCurvedStream(
+                ctx,
+                this.centerX,
+                this.centerY,
+                srcSlot.x,
+                srcSlot.y,
+                pTouch,
+                srcColor,
+                -18,
+                0.9,
+                "through"
+              );
+            }
+            if (t >= 0.24 && t < 0.56) {
+              const resP = (t - 0.24) / 0.32;
+              const resAlpha = 0.55 * Math.sin(resP * Math.PI);
+              drawCharacterSoftAura(ctx, srcSlot.x, srcSlot.y, 20, 20, srcColor, resAlpha);
+              ctx.save();
+              ctx.globalCompositeOperation = "lighter";
+              ctx.globalAlpha *= (1 - resP) * 0.72;
+              ctx.strokeStyle = srcColor;
+              ctx.lineWidth = 1.4;
+              ctx.beginPath();
+              ctx.arc(srcSlot.x, srcSlot.y, 8 + resP * 16, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+            }
+            if (t >= 0.34 && t < 0.66) {
+              const pGather = EASINGS.inOutQuad(Math.max(0, Math.min(1, (t - 0.34) / 0.32)));
+              this.drawCurvedStream(
+                ctx,
+                srcSlot.x,
+                srcSlot.y,
+                this.palmOrigin.x,
+                this.palmOrigin.y,
+                pGather,
+                srcColor,
+                18,
+                0.92,
+                "intoBody"
+              );
+            }
+            if (t >= 0.5 && t < 0.86) {
+              const castP = (t - 0.5) / 0.36;
+              drawCharacterSoftAura(
+                ctx,
+                this.palmOrigin.x,
+                this.palmOrigin.y,
+                24,
+                24,
+                targetColor,
+                0.5 * Math.sin(castP * Math.PI)
+              );
+            }
+            if (t >= 0.68) {
+              const pOut = EASINGS.inOutQuad(Math.max(0, Math.min(1, (t - 0.68) / 0.32)));
+              this.drawCurvedStream(
+                ctx,
+                this.palmOrigin.x,
+                this.palmOrigin.y,
+                this.targetPos.x,
+                this.targetPos.y,
+                pOut,
+                targetColor,
+                24,
+                1,
+                "fromBody"
+              );
+            }
+          }
+        } else if (this.actionType === ActionType.BURST && this.sourceElement !== null && this.caster !== null) {
+          const srcSlot = this.board.getSlot(this.caster, this.sourceElement, Polarity.YIN);
+          const srcColor = WUXING_PALETTE[this.sourceElement].light;
+          const targetColor = this.targetSlot !== null ? WUXING_PALETTE[this.targetSlot.element].light : "#ffd875";
+          if (t < 0.36) {
+            const pIn = EASINGS.inOutQuad(Math.max(0, Math.min(1, t / 0.36)));
+            this.drawCurvedStream(
+              ctx,
+              srcSlot.x,
+              srcSlot.y,
+              this.palmOrigin.x,
+              this.palmOrigin.y,
+              pIn,
+              srcColor,
+              26,
+              0.95,
+              "intoBody"
+            );
+          }
+          if (t >= 0.22 && t < 0.6) {
+            const gatherP = (t - 0.22) / 0.38;
+            const auraAlpha = 0.56 * Math.sin(gatherP * Math.PI);
+            drawCharacterSoftAura(
+              ctx,
+              this.palmOrigin.x,
+              this.palmOrigin.y,
+              26,
+              28,
+              "#7ef5c4",
+              auraAlpha
+            );
+            drawPalmBurstRing(
+              ctx,
+              this.palmOrigin.x,
+              this.palmOrigin.y,
+              gatherP,
+              24,
+              "#ffd875",
+              false
+            );
+          }
+          if (t >= 0.41) {
+            const pOut1 = EASINGS.inOutQuad(Math.max(0, Math.min(1, (t - 0.41) / 0.35)));
+            this.drawCurvedStream(
+              ctx,
+              this.palmOrigin.x,
+              this.palmOrigin.y,
+              this.targetPos.x,
+              this.targetPos.y,
+              pOut1,
+              "#ffd875",
+              -24,
+              1,
+              "fromBody"
+            );
+          }
+          if (t >= 0.76 && t < 0.94) {
+            const hit1P = EASINGS.outQuad((t - 0.76) / 0.18);
+            if (this.pass1Overload) {
+              ctx.save();
+              ctx.translate(this.targetPos.x, this.targetPos.y);
+              drawDissipateOverload(ctx, hit1P, 22, false);
+              ctx.restore();
+            } else {
+              ctx.save();
+              ctx.globalCompositeOperation = "lighter";
+              ctx.globalAlpha *= (1 - hit1P) * 0.72;
+              ctx.strokeStyle = targetColor;
+              ctx.lineWidth = 1.4 * (1 - hit1P * 0.35);
+              ctx.beginPath();
+              ctx.arc(this.targetPos.x, this.targetPos.y, 10 + hit1P * 16, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+            }
+          }
+          if (t >= 0.58) {
+            const pOut2 = EASINGS.inOutQuad(Math.max(0, Math.min(1, (t - 0.58) / 0.42)));
+            const second = this.secondaryTarget ?? this.targetPos;
+            this.drawCurvedStream(
+              ctx,
+              this.palmOrigin.x,
+              this.palmOrigin.y,
+              second.x,
+              second.y,
+              pOut2,
+              "#ffe999",
+              24,
+              1.3,
+              "fromBody"
+            );
+          }
+        }
+      }
+      if (this._phase === "impact" && this.ripple.showImpact && this.secondaryTarget !== null) {
+        const target = this.secondaryTarget;
+        const progress = this.impactState.progress;
+        const inv = 1 - progress;
         ctx.save();
-        ctx.globalAlpha *= 1 - this.impactState.progress;
+        ctx.globalCompositeOperation = "lighter";
+        if (typeof ctx.createRadialGradient === "function") {
+          const glowR = 10 + progress * 10;
+          const grad = ctx.createRadialGradient(target.x, target.y, 0, target.x, target.y, glowR);
+          grad.addColorStop(0, this.ripple.lightColor);
+          grad.addColorStop(0.45, this.ripple.lightColor);
+          grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+          ctx.save();
+          ctx.globalAlpha *= inv * 0.25;
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(target.x, target.y, glowR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.globalAlpha *= inv * 0.78;
         ctx.strokeStyle = this.ripple.lightColor;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = this.actionType === ActionType.BURST_ATK ? 2 : 1.3;
         ctx.beginPath();
-        ctx.arc(
-          this.secondaryTarget.x,
-          this.secondaryTarget.y,
-          5 + this.impactState.progress * 11,
-          0,
-          Math.PI * 2
-        );
+        ctx.arc(target.x, target.y, 6 + progress * 14, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -5268,7 +6925,11 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this.flight = null;
       this.flightOnComplete = void 0;
       this.actionType = null;
+      this.caster = null;
+      this.customFrom = null;
+      this.sourceElement = null;
       this.rune.actionType = null;
+      this.rune.isFlying = false;
       this.secondaryTarget = null;
       this._tianGan = tianGan;
       this._haloStyle = tianGan.polarity === Polarity.YANG ? "corona" : "moonlight";
@@ -5278,10 +6939,17 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this.rune.haloStyle = this._haloStyle;
       this.rune.x = this.centerX;
       this.rune.y = this.centerY;
-      this.rune.alpha = 0;
-      this.rune.scaleX = 0.2;
-      this.rune.scaleY = 0.2;
-      this.rune.visible = true;
+      this.rune.alpha = 1;
+      this.rune.scaleX = 1;
+      this.rune.scaleY = 1;
+      this.rune.visible = false;
+      this.centerRune.tianGan = tianGan;
+      this.centerRune.x = this.centerX;
+      this.centerRune.y = this.centerY;
+      this.centerRune.alpha = 0;
+      this.centerRune.scaleX = 0.2;
+      this.centerRune.scaleY = 0.2;
+      this.centerRune.visible = true;
       this.ripple.visible = false;
       this.entranceState.progress = 0;
       this.entranceOnComplete = options.onComplete;
@@ -5308,6 +6976,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     update(dt) {
       this.tick += dt * TICK_RATE;
       this.rune.tick = this.tick;
+      this.centerRune.tick = this.tick;
       this.entrance?.update(dt);
       this.flight?.update(dt);
     }
@@ -5329,49 +6998,169 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       if (this._phase !== "ready" || tianGan === null) {
         throw new Error("符文不在待机态，无法起飞；请先 playEntrance() 并等它落地。");
       }
+      const effectiveFlightDuration = Math.max(0.01, options.duration ?? this.flightDuration);
+      const effectiveImpactDuration = Math.max(0.01, options.impactDuration ?? this.impactDuration);
       this.actionType = options.actionType ?? null;
+      this.sourceElement = options.sourceElement ?? null;
+      this.releaseRatio = this.actionType === ActionType.BURST_ATK && this.sourceElement !== null ? 0.38 : this.actionType === ActionType.ATK || this.actionType === ActionType.BURST_ATK ? Math.min(0.45, 0.22 / Math.max(0.05, effectiveFlightDuration)) : 0.18;
+      this.bodyTarget = options.bodyTarget ?? null;
+      this.hitBall = options.hitBall ?? false;
+      this.hitBody = options.hitBody ?? false;
+      this.stage1HitsBall = options.stage1HitsBall ?? true;
+      this.pass1Overload = options.pass1Overload ?? false;
+      this.pass2Overload = options.pass2Overload ?? false;
       this.rune.actionType = this.actionType;
+      this.rune.releaseRatio = this.releaseRatio;
+      this.rune.isFlying = true;
+      this.rune.alpha = 1;
+      this.rune.scaleX = 1;
+      this.rune.scaleY = 1;
+      this.rune.visible = true;
+      this.centerRune.visible = true;
+      this.centerRune.x = this.centerX;
+      this.centerRune.y = this.centerY;
+      this.centerRune.alpha = 1;
+      this.centerRune.scaleX = 1;
+      this.centerRune.scaleY = 1;
       this.ripple.actionType = this.actionType;
       this.ripple.showImpact = options.showImpact ?? true;
+      this.ripple.hitBall = this.hitBall;
+      this.ripple.hitBody = this.hitBody;
+      this.ripple.pass2Overload = this.pass2Overload;
       const isPass = this.actionType === ActionType.PASS;
-      const target = isPass ? { x: this.centerX, y: this.centerY } : this.board.getSlot(player, element, polarity);
+      const isAttack = this.actionType !== null && isAttackAction(this.actionType);
+      const slotTarget = isPass ? { x: this.centerX, y: this.centerY } : this.board.getSlot(player, element, polarity);
+      const finalTarget = !isPass && isAttack && this.hitBody && this.bodyTarget !== null ? this.bodyTarget : slotTarget;
       this.targetSlot = isPass ? null : this.board.getSlot(player, element, polarity);
       this.secondaryTarget = options.secondaryPolarity === void 0 ? null : this.board.getSlot(player, element, options.secondaryPolarity);
+      const palmCast = isPalmCastAction(this.actionType);
+      const refinement = isRefinementAction(this.actionType);
+      const usesCaster = palmCast || refinement || this.actionType === ActionType.BURST;
+      this.caster = usesCaster ? options.actor ?? this.rune.owner ?? (this.actionType !== null && isAttackAction(this.actionType) ? player === "P1" ? "P2" : "P1" : player) : null;
+      this.customFrom = usesCaster ? options.from ?? null : null;
+      this.sourceElement = options.sourceElement ?? null;
+      if (palmCast && this.caster !== null) {
+        const palm = this.customFrom ?? this.board.getCasterPalm(this.caster);
+        this.rune.x = palm.x;
+        this.rune.y = palm.y;
+        this.palmOrigin = { x: palm.x, y: palm.y };
+      } else if (usesCaster && this.caster !== null) {
+        this.palmOrigin = this.customFrom ?? this.board.getCasterPalm(this.caster);
+      } else {
+        this.palmOrigin = { x: this.rune.x, y: this.rune.y };
+      }
       const startX = this.rune.x;
       const startY = this.rune.y;
+      this.targetPos = { x: slotTarget.x, y: slotTarget.y };
       const centerAtStartX = this.centerX;
       const centerAtStartY = this.centerY;
       const isYang = tianGan.polarity === Polarity.YANG;
+      this.rune.flightAngle = Math.atan2(
+        finalTarget.y - this.palmOrigin.y,
+        finalTarget.x - this.palmOrigin.x
+      );
       this.flightState.progress = 0;
+      this.burstDrainFired = false;
+      this.burstFirstHitFired = false;
       this._phase = "flying";
       this.flightOnComplete = options.onComplete;
       const flightTween = new Tween(
         this.flightState,
         { progress: 1 },
         {
-          duration: this.flightDuration,
+          duration: effectiveFlightDuration,
           easing: EASINGS.linear,
           onUpdate: (time) => {
-            const projected = isPass ? { x: this.centerX, y: this.centerY } : this.board.getSlot(player, element, polarity);
-            const fromX = startX + this.centerX - centerAtStartX;
-            const fromY = startY + this.centerY - centerAtStartY;
+            const projectedSlot = isPass ? { x: this.centerX, y: this.centerY } : this.board.getSlot(player, element, polarity);
+            const projected = !isPass && isAttack && this.hitBody && this.bodyTarget !== null ? this.bodyTarget : projectedSlot;
+            const palm = usesCaster && this.caster !== null ? this.customFrom ?? this.board.getCasterPalm(this.caster) : {
+              x: startX + this.centerX - centerAtStartX,
+              y: startY + this.centerY - centerAtStartY
+            };
+            this.palmOrigin = { x: palm.x, y: palm.y };
+            this.targetPos = { x: projectedSlot.x, y: projectedSlot.y };
+            this.rune.progress = time;
+            const centerFadeSpan = isPass ? 0.95 : 0.22;
+            const centerFadeP = Math.min(1, time / centerFadeSpan);
+            this.centerRune.x = this.centerX;
+            this.centerRune.y = this.centerY;
+            this.centerRune.alpha = Math.max(0, 1 - EASINGS.outQuad(centerFadeP));
+            const centerScale = 1 - 0.24 * centerFadeP;
+            this.centerRune.scaleX = centerScale;
+            this.centerRune.scaleY = centerScale;
+            this.centerRune.visible = this.centerRune.alpha > 0.01;
+            if (refinement && this.caster !== null) {
+              const gatherP = EASINGS.inOutQuad(Math.min(1, time / 0.34));
+              this.rune.x = this.centerX + (palm.x - this.centerX) * gatherP;
+              this.rune.y = this.centerY + (palm.y - this.centerY) * gatherP;
+              const fadeP = Math.min(1, time / 0.14);
+              this.rune.scaleX = 1 - 0.35 * fadeP;
+              this.rune.scaleY = 1 - 0.35 * fadeP;
+              this.rune.alpha = 1 - fadeP;
+              return;
+            }
+            if (this.actionType === ActionType.BURST && this.caster !== null) {
+              if (time >= 0.12 && !this.burstDrainFired) {
+                this.burstDrainFired = true;
+                options.onBurstDrain?.();
+              }
+              if (time >= 0.76 && !this.burstFirstHitFired) {
+                this.burstFirstHitFired = true;
+                options.onBurstFirstHit?.();
+              }
+              this.rune.x = this.centerX;
+              this.rune.y = this.centerY;
+              const fadeP = Math.min(1, time / 0.14);
+              this.rune.scaleX = 1 - 0.35 * fadeP;
+              this.rune.scaleY = 1 - 0.35 * fadeP;
+              this.rune.alpha = 1 - fadeP;
+              return;
+            }
+            if (this.actionType === ActionType.DISSIPATE) {
+              this.rune.x = this.centerX;
+              this.rune.y = this.centerY;
+              const fadeP = Math.min(1, time / 0.22);
+              this.rune.scaleX = 1 - 0.3 * fadeP;
+              this.rune.scaleY = 1 - 0.3 * fadeP;
+              this.rune.alpha = 1 - fadeP;
+              return;
+            }
+            if (isPass) {
+              this.rune.x = this.centerX;
+              this.rune.y = this.centerY;
+              this.rune.scaleX = 1 - 0.18 * time;
+              this.rune.scaleY = 1 - 0.18 * time;
+              this.rune.alpha = Math.max(0, 1 - time);
+              return;
+            }
+            if (this.actionType === ActionType.BURST_ATK && this.caster !== null) {
+              if (this.sourceElement !== null && time >= 0.1 && !this.burstDrainFired) {
+                this.burstDrainFired = true;
+                options.onBurstDrain?.();
+              }
+              const hit1Time = this.releaseRatio + (1 - this.releaseRatio) * 0.48;
+              if (time >= hit1Time && !this.burstFirstHitFired) {
+                this.burstFirstHitFired = true;
+                options.onBurstFirstHit?.();
+              }
+            }
+            const fromX = palm.x;
+            const fromY = palm.y;
             const deltaX = projected.x - fromX;
             const deltaY = projected.y - fromY;
             const length = Math.hypot(deltaX, deltaY) || 1;
             const normalX = -deltaY / length;
             const normalY = deltaX / length;
-            const progress = this.actionType === null ? EASINGS.outCubic(time) : EASINGS.inOutQuad(Math.max(0, (time - 0.18) / 0.82));
+            this.rune.flightAngle = Math.atan2(deltaY, deltaX);
+            const isBurstAtk = this.actionType === ActionType.BURST_ATK;
+            const launchAt = isBurstAtk ? burstSecondWaveRatio(this.releaseRatio) : this.actionType === ActionType.ATK ? this.releaseRatio : 0.18;
+            const progress = this.actionType === null ? EASINGS.outCubic(time) : EASINGS.inOutQuad(Math.max(0, (time - launchAt) / Math.max(0.01, 1 - launchAt)));
             let curve = isYang ? -Math.sin(progress * Math.PI) * METEOR_ARC : Math.sin(progress * Math.PI * SERPENTINE_WAVES) * SERPENTINE_AMPLITUDE;
             if (this.actionType === ActionType.ATK || this.actionType === ActionType.BURST_ATK)
               curve *= 0.12;
-            if (this.actionType === ActionType.CONVERT) curve = Math.sin(progress * Math.PI * 2) * 23;
-            if (this.actionType === ActionType.TRANS) curve = -Math.sin(progress * Math.PI) * 48;
-            if (this.actionType === ActionType.AUTO)
-              curve = Math.sin(progress * Math.PI * 4) * 12 * (1 - progress);
-            this.rune.progress = time;
             if (this.actionType !== null) {
-              const release = EASINGS.inOutQuad(Math.min(1, Math.max(0, (time - 0.18) / 0.2)));
-              const scale = time < 0.18 ? 1 + Math.sin(time / 0.18 * Math.PI) * 0.12 : 1 - 0.38 * release;
+              const release = EASINGS.inOutQuad(Math.min(1, Math.max(0, (time - launchAt) / 0.2)));
+              const scale = time < launchAt ? 1 + Math.sin(time / Math.max(0.01, launchAt) * Math.PI) * 0.12 : 1 - 0.38 * release;
               this.rune.scaleX = scale;
               this.rune.scaleY = scale;
               if (isPass) this.rune.alpha = 1 - progress;
@@ -5380,9 +7169,15 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
             this.rune.y = fromY + deltaY * progress + normalY * curve;
           },
           onComplete: () => {
-            const arrival = isPass ? { x: this.centerX, y: this.centerY } : this.board.getSlot(player, element, polarity);
+            const slotArrival = isPass ? { x: this.centerX, y: this.centerY } : this.board.getSlot(player, element, polarity);
+            const arrival = !isPass && isAttack && this.hitBody && this.bodyTarget !== null ? this.bodyTarget : slotArrival;
+            this.rune.isFlying = false;
+            this.rune.visible = false;
+            this.rune.alpha = 0;
             this.rune.x = arrival.x;
             this.rune.y = arrival.y;
+            this.centerRune.visible = false;
+            this.centerRune.alpha = 0;
             this.ripple.x = arrival.x;
             this.ripple.y = arrival.y;
             this._phase = "impact";
@@ -5391,7 +7186,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         }
       );
       this.flight = new TweenSequence(
-        [flightTween, this.buildImpactTween(target.x, target.y, element)],
+        [
+          flightTween,
+          this.buildImpactTween(finalTarget.x, finalTarget.y, element, effectiveImpactDuration)
+        ],
         () => {
           this.flight = null;
           this.ripple.visible = false;
@@ -5403,7 +7201,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       );
     }
     /** 命中波纹：以目标槽位为圆心扩散，同时符文被吸收（缩小 + 淡出）。 */
-    buildImpactTween(targetX, targetY, element) {
+    buildImpactTween(targetX, targetY, element, duration = this.impactDuration) {
       const palette = WUXING_PALETTE[element];
       this.impactState.progress = 0;
       this.ripple.x = targetX;
@@ -5415,7 +7213,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         this.impactState,
         { progress: 1 },
         {
-          duration: this.impactDuration,
+          duration,
           easing: EASINGS.outQuad,
           onUpdate: (progress) => this.applyImpact(progress)
         }
@@ -5432,21 +7230,136 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     applyEntrance(progress) {
       this.vortex.progress = progress;
       const runeP = Math.max(0, (progress - 0.45) / 0.55);
-      this.rune.alpha = Math.min(1, runeP * 1.8);
+      this.centerRune.alpha = Math.min(1, runeP * 1.8);
       const scale = 0.2 + 0.8 * easeOutBack(runeP);
-      this.rune.scaleX = scale;
-      this.rune.scaleY = scale;
+      this.centerRune.scaleX = scale;
+      this.centerRune.scaleY = scale;
     }
-    /** 命中进度的投影：波纹半径 + 符文被吸收。 */
+    /** 命中进度的投影：随公转同步目标槽位坐标 + 波纹半径（符文已在中央淡出，不覆盖目标球）。 */
     applyImpact(progress) {
+      if (this.targetSlot !== null && this.actionType !== ActionType.PASS) {
+        const target = this.actionType !== null && isAttackAction(this.actionType) && this.hitBody && this.bodyTarget !== null ? this.bodyTarget : this.board.getSlot(
+          this.targetSlot.player,
+          this.targetSlot.element,
+          this.targetSlot.polarity
+        );
+        this.rune.x = target.x;
+        this.rune.y = target.y;
+        this.ripple.x = target.x;
+        this.ripple.y = target.y;
+      }
+      if (this.secondaryTarget !== null) {
+        this.secondaryTarget = this.board.getSlot(
+          this.secondaryTarget.player,
+          this.secondaryTarget.element,
+          this.secondaryTarget.polarity
+        );
+      }
       this.ripple.visible = true;
       this.ripple.progress = progress;
       this.ripple.radius = IMPACT_MAX_RADIUS * progress;
       this.ripple.alpha = 1 - progress;
-      this.rune.alpha = this.actionType === ActionType.PASS ? 0 : 1 - progress;
-      const scale = (this.actionType === null ? 1 : 0.62) * (1 - ABSORB_SHRINK * progress);
-      this.rune.scaleX = scale;
-      this.rune.scaleY = scale;
+      this.rune.alpha = 0;
+      this.rune.visible = false;
+      this.centerRune.visible = false;
+    }
+    /** 绘制沿二次贝塞尔弧线推进的柔和渐变丝带（带平滑淡入淡出与 lighter 柔光头，避免硬截断）。 */
+    drawCurvedStream(ctx, x0, y0, x1, y1, progress, color, arcOffset, widthScale = 1, flowMode = "through") {
+      const p = Math.max(0, Math.min(1, progress));
+      if (p <= 0) return;
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const cx = (x0 + x1) * 0.5 + nx * arcOffset;
+      const cy = (y0 + y1) * 0.5 + ny * arcOffset;
+      const pointAt = (t) => {
+        const inv = 1 - t;
+        return {
+          x: inv * inv * x0 + 2 * inv * t * cx + t * t * x1,
+          y: inv * inv * y0 + 2 * inv * t * cy + t * t * y1
+        };
+      };
+      const headP = flowMode === "intoBody" ? Math.min(1, p / 0.85) : p;
+      const tailP = flowMode === "intoBody" ? Math.max(0, Math.min(headP, p * 1.18 - 0.32)) : Math.max(0, headP - 0.32);
+      const head = pointAt(headP);
+      const tail = pointAt(tailP);
+      const fadeIn = Math.min(1, p / 0.14);
+      const fadeOut = flowMode === "intoBody" ? Math.min(1, (1 - p) / 0.28) : flowMode === "fromBody" ? 1 : Math.min(1, (1 - p) / 0.2);
+      const envelope = fadeIn * fadeOut;
+      if (envelope <= 0.01) return;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const pulse = Math.sin(p * Math.PI);
+      const ribbonAlpha = Math.min(0.85, (0.35 + 0.5 * pulse) * envelope);
+      if (headP - tailP > 5e-3) {
+        const steps = 8;
+        ctx.save();
+        ctx.globalAlpha *= ribbonAlpha;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = (2.6 + 1.4 * pulse) * widthScale;
+        if (typeof ctx.createLinearGradient === "function") {
+          const ribbonGrad = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
+          ribbonGrad.addColorStop(0, "rgba(0, 0, 0, 0)");
+          ribbonGrad.addColorStop(0.55, color);
+          ribbonGrad.addColorStop(1, "rgba(255, 255, 255, 0.78)");
+          ctx.strokeStyle = ribbonGrad;
+        } else {
+          ctx.strokeStyle = color;
+        }
+        ctx.beginPath();
+        ctx.moveTo(tail.x, tail.y);
+        for (let i = 1; i <= steps; i += 1) {
+          const tp = tailP + (headP - tailP) * i / steps;
+          const pt = pointAt(tp);
+          ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      const headR = 8.5 * widthScale;
+      const headAlpha = Math.max(0, Math.min(1, 0.7 * (0.4 + 0.6 * pulse) * envelope));
+      if (typeof ctx.createRadialGradient === "function") {
+        const headG = ctx.createRadialGradient(head.x, head.y, 0, head.x, head.y, headR);
+        headG.addColorStop(0, "rgba(255, 255, 255, 0.68)");
+        headG.addColorStop(0.38, color);
+        headG.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.globalAlpha = headAlpha;
+        ctx.fillStyle = headG;
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, headR, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.globalAlpha = headAlpha;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, headR * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+  function burstSecondWaveRatio(releaseRatio) {
+    return Math.min(0.7, releaseRatio + 0.21);
+  }
+  function isPalmCastAction(actionType) {
+    return actionType === ActionType.ATK || actionType === ActionType.BURST_ATK;
+  }
+  function isRefinementAction(actionType) {
+    return actionType === ActionType.AUTO || actionType === ActionType.CONVERT || actionType === ActionType.TRANS;
+  }
+  class CenterRuneNode extends Node {
+    constructor() {
+      super(...arguments);
+      __publicField(this, "tianGan", null);
+      __publicField(this, "tick", 0);
+      __publicField(this, "radius", 25);
+    }
+    renderSelf(ctx) {
+      if (this.tianGan === null || this.alpha <= 0.01) return;
+      drawCenterTianGanRune(ctx, 0, 0, this.tianGan, this.tick, this.radius);
     }
   }
   class RuneNode extends Node {
@@ -5457,12 +7370,81 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       __publicField(this, "tick", 0);
       __publicField(this, "actionType", null);
       __publicField(this, "progress", 0);
+      __publicField(this, "releaseRatio", 0.4);
+      __publicField(this, "flightAngle", 0);
+      __publicField(this, "isFlying", false);
       __publicField(this, "owner", null);
       __publicField(this, "radius", 25);
     }
     renderSelf(ctx) {
-      if (this.tianGan === null) return;
-      drawCenterTianGanRune(ctx, 0, 0, this.tianGan, this.tick, this.radius);
+      if (this.tianGan === null || !this.isFlying) return;
+      const action = this.actionType ?? ActionType.AUTO;
+      const palette = WUXING_PALETTE[this.tianGan.element];
+      if (action === ActionType.ATK) {
+        if (this.progress >= this.releaseRatio) {
+          const fadeIn = Math.min(1, (this.progress - this.releaseRatio) / 0.1);
+          drawCrescentWave(
+            ctx,
+            0,
+            0,
+            this.flightAngle,
+            Math.max(16, this.radius * 1.2),
+            "#ffd875",
+            "#fff8d6",
+            false,
+            fadeIn
+          );
+        }
+        return;
+      }
+      if (action === ActionType.BURST_ATK) {
+        const launch2 = burstSecondWaveRatio(this.releaseRatio);
+        if (this.progress >= launch2) {
+          const fadeIn = Math.min(1, (this.progress - launch2) / 0.1);
+          drawCrescentWave(
+            ctx,
+            0,
+            0,
+            this.flightAngle,
+            Math.max(20, this.radius * 1.45),
+            "#ff6338",
+            "#ffe0a3",
+            true,
+            fadeIn
+          );
+        }
+        return;
+      }
+      if (action === ActionType.DISSIPATE) {
+        return;
+      }
+      if (action === ActionType.PASS) {
+        drawActionAura(
+          ctx,
+          ActionType.PASS,
+          this.progress,
+          Math.max(16, this.radius * 1.15),
+          palette.light,
+          false
+        );
+        return;
+      }
+      if (isRefinementAction(action) || action === ActionType.BURST) {
+        return;
+      }
+      ctx.save();
+      if (isAttackAction(action)) {
+        ctx.rotate(this.flightAngle);
+      }
+      drawActionAura(
+        ctx,
+        action,
+        this.progress,
+        Math.max(16, this.radius * 1.25),
+        palette.light,
+        false
+      );
+      ctx.restore();
     }
   }
   class ImpactNode extends Node {
@@ -5470,6 +7452,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       super(...arguments);
       __publicField(this, "radius", 0);
       __publicField(this, "showImpact", true);
+      __publicField(this, "hitBall", false);
+      __publicField(this, "hitBody", false);
+      __publicField(this, "pass2Overload", false);
       __publicField(this, "maxRadius", IMPACT_MAX_RADIUS);
       __publicField(this, "lightColor", "#ffffff");
       __publicField(this, "actionType", null);
@@ -5477,6 +7462,14 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
     renderSelf(ctx) {
       if (this.radius <= 0 || this.actionType === ActionType.PASS || !this.showImpact) return;
+      if (this.actionType === ActionType.BURST && this.pass2Overload) {
+        drawDissipateOverload(ctx, this.progress, Math.max(20, this.maxRadius * 0.65), false);
+        return;
+      }
+      if (this.actionType !== null && isAttackAction(this.actionType) && this.hitBall && !this.hitBody) {
+        drawShieldShatter(ctx, this.progress, Math.max(18, this.maxRadius), this.lightColor);
+        return;
+      }
       drawActionAura(
         ctx,
         this.actionType ?? ActionType.AUTO,
@@ -5505,7 +7498,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       __publicField(this, "particles", []);
       __publicField(this, "sources", []);
     }
-    /** 初始化粒子群（每主印 14 颗，共 70 颗）与发射源坐标。 */
+    /** 初始化克制的灵气光点群（每主印 4 颗，共 20 颗）与发射源坐标。 */
     setup(board, owner, targetElement, centerX, centerY) {
       this.owner = owner;
       this.targetElement = targetElement;
@@ -5521,11 +7514,11 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         sealSize: e.sealSize
       }));
       this.particles = [];
-      const countPerElement = 18;
+      const countPerElement = 4;
       for (let i = 0; i < matched.length; i++) {
         const src = matched[i];
         const palette = WUXING_PALETTE[src.element];
-        const startAngle = src.angle;
+        const startAngle = Math.atan2(src.y - centerY, src.x - centerX);
         const startDist = Math.hypot(src.x - centerX, src.y - centerY);
         for (let k = 0; k < countPerElement; k++) {
           this.particles.push({
@@ -5535,11 +7528,11 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
             startY: src.y,
             startAngle,
             startDist,
-            progressOffset: k / countPerElement * 0.35 + (Math.random() - 0.5) * 0.1,
-            speedMult: 0.8 + Math.random() * 0.4,
-            spreadAngle: (Math.random() - 0.5) * 0.8,
-            size: 1.2 + Math.random() * 1.8,
-            opacity: 0.5 + Math.random() * 0.4
+            progressOffset: k / countPerElement * 0.2,
+            speedMult: 0.92 + (i + k) % 3 * 0.04,
+            spreadAngle: ((i * 3 + k) % 5 - 2) * 0.1,
+            size: 2.2 + k % 2 * 0.7,
+            opacity: 0.58 + (i + k) % 3 * 0.1
           });
         }
       }
@@ -5560,63 +7553,73 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         for (let i = 0; i < this.sources.length; i++) {
           const src = this.sources[i];
           const palette = WUXING_PALETTE[src.element];
+          const glowR = src.sealSize * 1.45;
           ctx.save();
-          ctx.fillStyle = palette.light;
-          ctx.globalAlpha = glow * 0.38;
+          ctx.globalCompositeOperation = "lighter";
+          ctx.globalAlpha = glow * 0.42;
+          if (typeof ctx.createRadialGradient === "function") {
+            const grad = ctx.createRadialGradient(src.x, src.y, 0, src.x, src.y, glowR);
+            grad.addColorStop(0, "#ffffff");
+            grad.addColorStop(0.35, palette.light);
+            grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+            ctx.fillStyle = grad;
+          } else {
+            ctx.fillStyle = palette.light;
+          }
           ctx.beginPath();
-          ctx.arc(src.x, src.y, src.sealSize * 1.5, 0, Math.PI * 2);
+          ctx.arc(src.x, src.y, glowR, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
       }
-      if (t < 0.75) {
-        for (let i = 0; i < this.particles.length; i++) {
-          const p = this.particles[i];
-          const rawP = t / 0.6 - p.progressOffset;
-          if (rawP <= 0 || rawP >= 1) continue;
-          const progress = rawP * rawP * p.speedMult;
-          if (progress >= 1) continue;
-          const curAngle = p.startAngle + progress * Math.PI * 1.1 * curlDir + p.spreadAngle * (1 - progress);
-          const curDist = p.startDist * (1 - progress);
-          const px = this.centerX + curDist * Math.cos(curAngle);
-          const py = this.centerY + curDist * Math.sin(curAngle);
-          const alpha = p.opacity * Math.sin(rawP * Math.PI);
-          const tailP = Math.max(0, rawP - 0.05);
-          const tailProgress = tailP * tailP * p.speedMult;
-          const tailAngle = p.startAngle + tailProgress * Math.PI * 1.1 * curlDir + p.spreadAngle * (1 - tailProgress);
-          const tailDist = p.startDist * (1 - tailProgress);
-          const tx = this.centerX + tailDist * Math.cos(tailAngle);
-          const ty = this.centerY + tailDist * Math.sin(tailAngle);
-          ctx.save();
-          ctx.strokeStyle = p.lightColor;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      for (let i = 0; i < this.particles.length; i++) {
+        const p = this.particles[i];
+        const rawP = (t - p.progressOffset) / 0.72;
+        if (rawP <= 0 || rawP >= 1) continue;
+        const progress = Math.min(1, rawP * rawP * p.speedMult);
+        const alpha = p.opacity * Math.sin(rawP * Math.PI);
+        if (alpha <= 0.01) continue;
+        const curAngle = p.startAngle + progress * Math.PI * 0.9 * curlDir + p.spreadAngle * (1 - progress);
+        const curDist = p.startDist * (1 - progress);
+        const px = this.centerX + curDist * Math.cos(curAngle);
+        const py = this.centerY + curDist * Math.sin(curAngle);
+        const moteRadius = p.size * 2.6;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha * 0.85));
+        if (typeof ctx.createRadialGradient === "function") {
+          const grad = ctx.createRadialGradient(px, py, 0, px, py, moteRadius);
+          grad.addColorStop(0, "#ffffff");
+          grad.addColorStop(0.38, p.lightColor);
+          grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(px, py, moteRadius, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
           ctx.fillStyle = p.lightColor;
-          ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-          ctx.lineWidth = p.size;
-          ctx.lineCap = "round";
           ctx.beginPath();
-          ctx.moveTo(tx, ty);
-          ctx.lineTo(px, py);
-          ctx.stroke();
-          ctx.fillStyle = "#ffffff";
-          ctx.globalAlpha = Math.max(0, Math.min(1, alpha * 0.9));
-          ctx.beginPath();
-          ctx.arc(px, py, p.size * 0.45, 0, Math.PI * 2);
+          ctx.arc(px, py, p.size * 0.9, 0, Math.PI * 2);
           ctx.fill();
-          ctx.restore();
         }
+        ctx.restore();
       }
+      ctx.restore();
       if (t >= 0.4 && t <= 0.7) {
         const vortexP = (t - 0.4) / 0.3;
         const targetPalette = WUXING_PALETTE[this.targetElement];
         ctx.save();
         ctx.translate(this.centerX, this.centerY);
         ctx.rotate(t * 12 * curlDir);
-        ctx.strokeStyle = targetPalette.main;
-        ctx.lineWidth = 2;
-        ctx.globalAlpha = (1 - vortexP) * 0.7;
-        ctx.beginPath();
-        ctx.arc(0, 0, Math.max(1, 22 * (1 - vortexP)), 0, Math.PI * 1.5);
-        ctx.stroke();
+        drawActionAura(
+          ctx,
+          ActionType.TRANS,
+          vortexP,
+          Math.max(4, 22 * (1 - vortexP * 0.45)),
+          targetPalette.light,
+          false
+        );
         ctx.restore();
       }
     }
@@ -5675,12 +7678,19 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       __publicField(this, "pendingAction", null);
       /** `action:execute` 记录的完整载荷，供 `action:executed` 计算飞行落点。 */
       __publicField(this, "actionInFlight", null);
-      __publicField(this, "pendingCelebrations", /* @__PURE__ */ new Set());
+      __publicField(this, "pendingCelebrations", /* @__PURE__ */ new Map());
       __publicField(this, "actionBefore", null);
       __publicField(this, "lastShowdown", null);
       __publicField(this, "unsubscribes", []);
       /** 视口在对局中变化时，符文层延到下一个回合开始前重建（不打断当前动效）。 */
       __publicField(this, "runeFlightStale", false);
+      /** 受击轻微震屏计时器、总时长与幅度（像素）。 */
+      __publicField(this, "shakeTimer", 0);
+      __publicField(this, "shakeDuration", 0.22);
+      __publicField(this, "shakeAmplitude", 3.2);
+      /** 强破贯体顿帧计时器（秒）。 */
+      __publicField(this, "hitStopTimer", 0);
+      __publicField(this, "backgroundImage", null);
       this.width = options.width;
       this.height = options.height;
       this.safeTop = options.safeTop ?? DEFAULT_SAFE_TOP;
@@ -5692,7 +7702,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this.celebrateHold = options.celebrateHold ?? DEFAULT_CELEBRATE_HOLD;
       this.entranceDuration = options.entranceDuration ?? 0.8;
       this.flightDuration = options.flightDuration ?? 0.55;
-      this.impactDuration = options.impactDuration ?? 0.35;
+      this.impactDuration = options.impactDuration ?? 0.44;
       this.resultHold = options.resultHold ?? 0.65;
       this.strategy = createStrategy(BALANCED_WEIGHTS, { rules: this.rules });
       this._turnManager = options.turnManager ?? new TurnManager({
@@ -5707,6 +7717,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         safeTop: this.safeTop,
         compact: this.height < 650 || this.safeTop > 24
       });
+      this.characters.setInterleavedWithBoard(true);
+      this.characters.syncWithBoard(this.board);
+      this.board.setCharacterLayerRenderer((ctx) => this.characters.renderCharacters(ctx));
       this.actionBar = this.buildActionBar(this._turnManager);
       this.actionBar.visible = false;
       this.placeActionBar();
@@ -5719,6 +7732,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this.addChild(this.actionBar);
       this.addChild(this.lastAction);
       this.bindTurnManager(this._turnManager);
+    }
+    /** 注入战斗背景图（传 null 回退至程序化深空渐变背景）。 */
+    setBackgroundImage(bg) {
+      this.backgroundImage = bg;
     }
     /** 核心状态机（只读；`restart()` 会换成新实例）。 */
     get turnManager() {
@@ -5735,6 +7752,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     setPhase(phase) {
       this._phase = phase;
       this.board.setPreview(null);
+      if (phase !== "awaiting-player") {
+        this.characters.setWuxingPreview(null);
+        this.lastAction.clearPreview();
+      }
       this.board.setActivePaths(this.activePathsFor(phase));
       this.board.setCandidates(this.candidatesFor(phase));
       this.placeResult();
@@ -5801,6 +7822,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this.layoutBoard();
       this.runeFlight.syncCenter();
       this.characters.resize(width, this.safeTop, this.height < 650 || this.safeTop > 24);
+      this.characters.syncWithBoard(this.board);
       this.placeActionBar();
       if (this._phase === "idle" || this._phase === "game-over") {
         this.replaceRuneFlight();
@@ -5808,6 +7830,26 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       } else {
         this.runeFlightStale = true;
       }
+    }
+    /** 受击轻微震屏偏移（仅在渲染时施加衰减偏移，不修改节点 `x` / `y`）。 */
+    get shakeOffset() {
+      if (this.shakeTimer <= 0 || this.shakeDuration <= 0) {
+        return { x: 0, y: 0 };
+      }
+      const progress = Math.min(1, this.shakeTimer / this.shakeDuration);
+      const phase = (this.shakeDuration - this.shakeTimer) * 72;
+      return {
+        x: Math.sin(phase) * this.shakeAmplitude * progress,
+        y: Math.cos(phase * 1.3) * this.shakeAmplitude * 0.65 * progress
+      };
+    }
+    triggerShake(amplitude = 3.2, duration = 0.22) {
+      this.shakeAmplitude = amplitude;
+      this.shakeDuration = duration;
+      this.shakeTimer = duration;
+    }
+    triggerHitStop(duration = 0.065) {
+      this.hitStopTimer = Math.max(this.hitStopTimer, duration);
     }
     /** 开局：抽第一个天干并播放降临。重复调用无副作用。 */
     start() {
@@ -5826,6 +7868,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this.pendingCelebrations.clear();
       this.actionBefore = null;
       this.runeFlight.cancel();
+      this.shakeTimer = 0;
+      this.hitStopTimer = 0;
       this.x = 0;
       this.y = 0;
       this.characters.resetFeedback();
@@ -5849,6 +7893,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this.runeFlight.cancel();
       this.characters.resetFeedback();
       this.lastAction.reset();
+      this.shakeTimer = 0;
       this.timer = 0;
       this.setPhase("idle");
     }
@@ -5858,9 +7903,18 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
      */
     update(dt) {
       const phaseBefore = this._phase;
+      if (this.shakeTimer > 0) {
+        this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      }
+      if (this.hitStopTimer > 0) {
+        this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+        return;
+      }
+      this.board.tick(dt);
       this.characters.updateTimers(dt);
       this.runeFlight.update(dt);
-      this.board.tick(dt);
+      this.actionBar.update(dt);
+      this.lastAction.update(dt);
       if (this._phase === "result") {
         if (phaseBefore !== "result") return;
         this.timer -= dt;
@@ -5908,10 +7962,12 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         this.presentGameOver(before);
         return;
       }
+      this.lastAction.clearPreview();
+      this.lastAction.fadeOut(Math.min(0.18, this.entranceDuration * 0.5));
       this.projectBoards(state);
-      this.hideActionBar();
+      this.hideActionBar(true);
       if (actions.length > 1) this.actionBar.refresh();
-      this.announceTurnStart(state, tianGan, actions);
+      this.announceTurnStart(state);
       if (tianGan === null) {
         this.afterEntrance();
         return;
@@ -5923,8 +7979,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         onComplete: () => this.afterEntrance()
       });
     }
-    /** 降临结束：进入玩家抉择 / 自动流转 / 天道推演三者之一。 */
+    /** 降临结束：确保旧战报彻底清空后进入玩家抉择 / 自动流转 / 天道推演三者之一。 */
     afterEntrance() {
+      this.lastAction.clearResult();
       const state = this._turnManager.getState();
       const actions = this._turnManager.getAvailableActions();
       if (state.currentPlayer === "P2") {
@@ -5939,8 +7996,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         return;
       }
       this.setPhase("awaiting-player");
-      this.actionBar.visible = true;
-      this.actionBar.interactive = true;
+      this.actionBar.showAt(this.height - this.safeBottom - this.actionBar.contentHeight);
       this.actionBar.refresh();
       this.placeActionBar();
     }
@@ -5988,7 +8044,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       const resolved = resolveActionTarget(action, event.actionType, actor, this._turnManager);
       const beforeState = this.actionBefore;
       const changes = changedNodes(beforeState, state).sort(
-        (a, b) => Number(b.player === resolved.player && b.element === resolved.element) - Number(a.player === resolved.player && a.element === resolved.element)
+        (a, b) => Number(a.player === resolved.player && a.element === resolved.element) - Number(b.player === resolved.player && b.element === resolved.element)
       );
       const targetChanges = changes.filter(
         (change) => change.player === resolved.player && change.element === resolved.element
@@ -6002,31 +8058,111 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       const secondaryPolarity = changedPolarities.find((polarity) => polarity !== target.polarity);
       this.actionBefore = null;
       const isAttack = isAttackAction(event.actionType);
-      this.hideActionBar();
+      this.hideActionBar(false);
       const stemLabel = this.visualStem?.name ?? "";
-      const actionTitle = `${actor === "P1" ? "你" : "天道"} · ${ACTION_LABEL[event.actionType]}`;
-      const compact = this.height < 650 && this.safeTop > 24;
-      this.characters.showBanner(
-        actionTitle,
-        `${stemLabel} · ${this.visualStem === null ? "" : WUXING_PALETTE[this.visualStem.element].name}${this.visualStem?.polarity === Polarity.YANG ? "阳" : "阴"}
-${event.actionType === ActionType.PASS ? "原地消散 · 无节点变化" : `${compact ? "→ " : "作用于 "}${target.player === "P1" ? "你" : "天道"}·${WUXING_PALETTE[target.element].name}${compact ? "" : "·"}${target.polarity === Polarity.YIN ? "阴" : "阳"}`}`
-      );
       this.characters.update(beforeState ?? state, {
         isExtraTurn: this._turnManager.isExtraTurnActive(),
         actingPlayer: actor
       });
-      this.characters.playAction(actor, event.actionType, this.flightDuration, this.impactDuration);
+      const hasBodyHit = targetChanges.some((change) => change.after === -1 && change.before >= 0);
+      const hasBallHit = targetChanges.some(
+        (change) => change.before > 0 && change.after < change.before
+      );
+      const hitBody = isAttack && hasBodyHit;
+      const hitBall = isAttack && hasBallHit && !hitBody;
+      const stage1HitsBall = event.actionType === ActionType.BURST_ATK && hasBallHit;
+      const timingScale = this.flightDuration / 0.55;
+      const isRefinement = event.actionType === ActionType.CONVERT || event.actionType === ActionType.TRANS || event.actionType === ActionType.AUTO;
+      const actionFlightDuration = isRefinement ? 1.35 * timingScale : event.actionType === ActionType.BURST ? 1.42 * timingScale : event.actionType === ActionType.BURST_ATK ? 1.15 * timingScale : event.actionType === ActionType.DISSIPATE ? 0.68 * timingScale : this.flightDuration;
+      const actionImpactDuration = isRefinement ? this.impactDuration * 0.92 : event.actionType === ActionType.BURST ? this.impactDuration * 0.95 : this.impactDuration;
+      const burstSourceElement = action?.sourceElement ?? this.visualStem?.element;
+      const burstStages = (event.actionType === ActionType.BURST || event.actionType === ActionType.BURST_ATK) && beforeState !== null && burstSourceElement !== void 0 ? buildBurstIntermediateStates(
+        beforeState,
+        event.actionType,
+        actor,
+        burstSourceElement,
+        target,
+        action?.consumePolarity
+      ) : null;
+      this.characters.playAction(
+        actor,
+        event.actionType,
+        actionFlightDuration,
+        actionImpactDuration,
+        target.element
+      );
       this.setPhase("flying");
+      this.characters.setWuxingPreview(null);
+      this.lastAction.reset();
       this.runeFlight.flyTo(target.player, target.element, target.polarity, {
         actionType: event.actionType,
+        actor,
+        from: this.characters.getPalmPosition(actor),
+        sourceElement: burstSourceElement,
         secondaryPolarity,
-        showImpact: targetChanges.length > 0,
+        duration: actionFlightDuration,
+        impactDuration: actionImpactDuration,
+        bodyTarget: isAttack ? this.characters.getChestPosition(opponentOf(actor)) : void 0,
+        hitBall: hitBall || stage1HitsBall,
+        hitBody,
+        stage1HitsBall,
+        pass1Overload: burstStages?.pass1Overload ?? false,
+        pass2Overload: burstStages?.pass2Overload ?? false,
+        showImpact: targetChanges.length > 0 || (burstStages?.pass2Overload ?? false),
+        onBurstDrain: burstStages === null || beforeState === null || burstSourceElement === void 0 ? void 0 : () => {
+          this.board.update(burstStages.afterDrain.P1, burstStages.afterDrain.P2);
+          this.characters.update(withUpdatedBoards(beforeState, burstStages.afterDrain), {
+            actingPlayer: actor
+          });
+          this.characters.triggerWuxingPulse(
+            actor,
+            burstSourceElement,
+            burstStages.consumePolarity,
+            -1
+          );
+        },
+        onBurstFirstHit: burstStages === null || beforeState === null ? void 0 : () => {
+          this.board.update(burstStages.afterHit1.P1, burstStages.afterHit1.P2);
+          this.characters.update(withUpdatedBoards(beforeState, burstStages.afterHit1), {
+            actingPlayer: actor
+          });
+          if (burstStages.pass1Polarity !== null && burstStages.pass1Delta !== 0) {
+            this.characters.triggerWuxingPulse(
+              target.player,
+              target.element,
+              burstStages.pass1Polarity,
+              burstStages.pass1Delta
+            );
+          }
+        },
         onImpact: () => {
           this.projectBoards(state);
           this.characters.update(
             { ...state, round: beforeState?.round ?? state.round },
             { actingPlayer: actor }
           );
+          if (burstStages !== null) {
+            if (burstStages.pass2Polarity !== null && burstStages.pass2Delta !== 0) {
+              this.characters.triggerWuxingPulse(
+                target.player,
+                target.element,
+                burstStages.pass2Polarity,
+                burstStages.pass2Delta
+              );
+            }
+          } else {
+            for (const change of changes) {
+              const delta = change.after - change.before;
+              if (delta !== 0) {
+                this.characters.triggerWuxingPulse(
+                  change.player,
+                  change.element,
+                  change.polarity,
+                  delta
+                );
+              }
+            }
+          }
           this.showActionResult(
             actor,
             event.actionType,
@@ -6034,16 +8170,25 @@ ${event.actionType === ActionType.PASS ? "原地消散 · 无节点变化" : `${
             changes,
             targetChanges.length === 0
           );
-          if (isAttack && targetChanges.some((change) => change.after < change.before)) {
+          if (hitBody) {
+            this.triggerHitStop(0.09);
+            this.triggerShake(6.5, 0.28);
             this.characters.setExpression(
               opponentOf(actor),
               "hurt",
-              Math.max(this.expressionHold, this.impactDuration),
-              Math.min(0.08, this.impactDuration * 0.3)
+              Math.max(this.expressionHold, actionImpactDuration),
+              Math.min(0.08, actionImpactDuration * 0.3)
             );
+          } else if (hitBall) {
+            this.triggerHitStop(0.04);
+            this.triggerShake(2.5, 0.22);
+          } else if (event.actionType === ActionType.DISSIPATE && targetChanges.length > 0) {
+            this.triggerShake(3.2, 0.24);
+          } else if (event.actionType === ActionType.BURST && targetChanges.length > 0) {
+            this.triggerShake(2.2, 0.18);
           }
-          for (const player of this.pendingCelebrations) {
-            this.characters.setExpression(player, "celebrate", this.celebrateHold, 0.08);
+          for (const { player, element } of this.pendingCelebrations.values()) {
+            this.board.triggerGuiYiCelebration(player, element, this.celebrateHold);
           }
           this.pendingCelebrations.clear();
         },
@@ -6056,7 +8201,7 @@ ${event.actionType === ActionType.PASS ? "原地消散 · 无节点变化" : `${
     }
     /**
      * `node:stateChanged`：某侧由 <1 变 ≥1 且该节点达成归一（核心真源 `isNodeGuiYi`）——
-     * 按归属方在对应角色上播庆祝（票 03）。事件派发时 `turnManager.getState()` 已是新状态。
+     * 在刚达成归一的那颗太极球自身位置触发翠金谐振光环 + 星芒涟漪，不再让人物发黄光。
      */
     handleNodeStateChanged(event) {
       if (event.prevLevel >= 1 || event.newLevel < 1) {
@@ -6064,8 +8209,14 @@ ${event.actionType === ActionType.PASS ? "原地消散 · 无节点变化" : `${
       }
       const node = this._turnManager.getState().players[event.player].board[event.element];
       if (isNodeGuiYi(node)) {
-        if (this._phase === "flying") this.pendingCelebrations.add(event.player);
-        else this.characters.setExpression(event.player, "celebrate", this.celebrateHold);
+        if (this._phase === "flying") {
+          this.pendingCelebrations.set(`${event.player}:${event.element}`, {
+            player: event.player,
+            element: event.element
+          });
+        } else {
+          this.board.triggerGuiYiCelebration(event.player, event.element, this.celebrateHold);
+        }
       }
     }
     showActionResult(actor, action, stem, changes, targetUnchanged = false) {
@@ -6075,12 +8226,6 @@ ${event.actionType === ActionType.PASS ? "原地消散 · 无节点变化" : `${
         stem,
         changes,
         targetUnchanged && action !== ActionType.PASS ? "目标阴阳未变" : void 0
-      );
-      const compact = this.height < 650 && this.safeTop > 24;
-      this.characters.showBanner(
-        `${actor === "P1" ? "你" : "天道"} · ${ACTION_LABEL[action]}${compact ? "" : "已结算"}`,
-        changes.length === 0 ? "未改变阴阳状态" : `${targetUnchanged ? "目标阴阳未变\n" : ""}${describeNodeChange(changes[0])}${!compact && changes.length > 1 ? `
-共${changes.length}处 · 下方可展开` : ""}`
       );
       this.placeResult();
     }
@@ -6104,7 +8249,7 @@ ${event.actionType === ActionType.PASS ? "原地消散 · 无节点变化" : `${
       this.setPhase("game-over");
       this.pendingAction = null;
       this.timer = 0;
-      this.hideActionBar();
+      this.hideActionBar(true);
       this.characters.update(state, { isExtraTurn: false });
       const showdown = this.lastShowdown;
       if (showdown !== null && beforeShowdown !== null) {
@@ -6160,25 +8305,24 @@ ${event.actionType === ActionType.PASS ? "原地消散 · 无节点变化" : `${
       this.characters.setExpression(winner, "win", 0);
       this.characters.setExpression(opponentOf(winner), "lose", 0);
     }
-    /** 回合开始的播报：连动标记、天干名与「势在必行」的自动流转提示。 */
-    announceTurnStart(state, tianGan, actions) {
+    /** 回合开始的播报：仅保留清晰行动方提示（你的回合 / 天道回合）。 */
+    announceTurnStart(state) {
       const isExtraTurn = this._turnManager.isExtraTurnActive();
       const isPlayer = state.currentPlayer === "P1";
-      const who = isPlayer ? "你" : "天道";
-      const main = isExtraTurn ? `${who}的连动回合` : `${who}的回合`;
-      const stemText = tianGan === null ? "" : `${tianGan.name} · ${WUXING_PALETTE[tianGan.element].name}${tianGan.polarity === Polarity.YANG ? "阳" : "阴"}`;
-      const prompt = !isPlayer ? "天道选择法术" : actions.length === 1 ? ACTION_LABEL[actions[0].actionType] : "请选择法术";
-      const sub = `${stemText}
-${prompt}`;
-      this.characters.showBanner(main, sub);
+      const main = isPlayer ? isExtraTurn ? "你的连动回合" : "你的回合" : isExtraTurn ? "天道连动回合" : "天道回合";
+      this.characters.showBanner(main);
     }
     /** 一次投影双方的棋盘到法盘双环（只读快照，不写回；ADR 0015）。 */
     projectBoards(state) {
       this.board.update(state.players.P1.board, state.players.P2.board);
     }
-    hideActionBar() {
-      this.actionBar.visible = false;
-      this.actionBar.interactive = false;
+    hideActionBar(immediate = false) {
+      if (immediate) {
+        this.actionBar.hideImmediate();
+      } else {
+        this.actionBar.dismiss();
+      }
+      this.placeResult();
     }
     /** 把操作面板底对齐到安全区底部：按钮实测多高就占多高，不留空档。 */
     placeActionBar() {
@@ -6189,14 +8333,11 @@ ${prompt}`;
     layoutBoard() {
       const compact = this.height < 650 || this.safeTop > 24;
       const buttonHeight = compact ? ACTION_BAR_RESERVED_HEIGHT : Math.max(ACTION_BAR_RESERVED_HEIGHT, this.actionBar?.contentHeight ?? 0);
-      this.board.resize(
-        this.width,
-        this.height,
-        compact ? {
-          top: this.safeTop + (compact ? 88 : 128),
-          bottom: this.height - this.safeBottom - buttonHeight - (compact ? 94 : 72)
-        } : void 0
-      );
+      this.board.resize(this.width, this.height, {
+        top: this.safeTop + (compact ? 72 : 58),
+        bottom: this.height - this.safeBottom - buttonHeight - 42
+      });
+      this.characters?.syncWithBoard(this.board);
     }
     buildActionBar(turnManager) {
       const actionBar = new ActionBarView({
@@ -6216,11 +8357,59 @@ ${prompt}`;
     previewAction(action) {
       if (action === null || this._phase !== "awaiting-player") {
         this.board.setPreview(null);
+        this.characters.setWuxingPreview(null);
+        this.lastAction.clearPreview();
         return;
       }
+      const state = this._turnManager.getState();
       const tianGan = this._turnManager.getCurrentTianGan();
       const path = tianGan === null ? null : resolveActionPath(action.actionType, tianGan.element);
-      const ghost = resolvePreviewGhost(action, this._turnManager.getState());
+      const { ghost, nextState } = resolvePreviewOutcome(action, state);
+      this.lastAction.setPreview(describeActionPreview(action, state, nextState));
+      this.placeResult();
+      const statusHighlights = [];
+      const isBurst = action.actionType === ActionType.BURST || action.actionType === ActionType.BURST_ATK;
+      const consumeElement = action.sourceElement ?? tianGan?.element;
+      const consumePolarity = action.consumePolarity ?? (action.actionType === ActionType.BURST ? Polarity.YIN : Polarity.YANG);
+      const sourceConsume = isBurst && consumeElement !== void 0 ? {
+        player: action.player,
+        element: consumeElement,
+        polarity: consumePolarity,
+        delta: -1
+      } : null;
+      if (sourceConsume !== null) {
+        statusHighlights.push({
+          ...sourceConsume,
+          kind: "consume"
+        });
+      }
+      const totalDelta = ghost === null ? 0 : ghost.after.yin - ghost.before.yin + (ghost.after.yang - ghost.before.yang);
+      const targetBadge = ghost !== null && totalDelta !== 0 ? {
+        player: ghost.player,
+        element: ghost.element,
+        delta: totalDelta
+      } : null;
+      if (ghost !== null) {
+        if (ghost.after.yin !== ghost.before.yin) {
+          statusHighlights.push({
+            player: ghost.player,
+            element: ghost.element,
+            polarity: Polarity.YIN,
+            delta: ghost.after.yin - ghost.before.yin,
+            kind: "target"
+          });
+        }
+        if (ghost.after.yang !== ghost.before.yang) {
+          statusHighlights.push({
+            player: ghost.player,
+            element: ghost.element,
+            polarity: Polarity.YANG,
+            delta: ghost.after.yang - ghost.before.yang,
+            kind: "target"
+          });
+        }
+      }
+      this.characters.setWuxingPreview(statusHighlights.length > 0 ? statusHighlights : null);
       this.board.setPreview({
         path,
         convert: action.actionType === ActionType.CONVERT && action.polarity !== void 0 ? {
@@ -6234,7 +8423,9 @@ ${prompt}`;
           element: ghost.element,
           yin: ghost.after.yin,
           yang: ghost.after.yang
-        }
+        },
+        sourceConsume,
+        targetBadge
       });
     }
     buildRuneFlight() {
@@ -6275,47 +8466,42 @@ ${prompt}`;
     }
     /** 底色与中央道场光晕（各视图画在其上）。 */
     renderSelf(ctx) {
-      drawLandscape(ctx, this.width, this.height);
+      const bg = this.backgroundImage;
+      if (bg !== null && bg.width > 0 && bg.height > 0) {
+        const scale = Math.max(this.width / bg.width, this.height / bg.height);
+        const drawW = bg.width * scale;
+        const drawH = bg.height * scale;
+        const dx = (this.width - drawW) / 2;
+        const dy = (this.height - drawH) / 2;
+        ctx.drawImage(bg.image, 0, 0, bg.width, bg.height, dx, dy, drawW, drawH);
+        ctx.fillStyle = "rgba(6, 10, 20, 0.12)";
+        ctx.fillRect(0, 0, this.width, this.height);
+      } else {
+        drawLandscape(ctx, this.width, this.height);
+      }
       ctx.save();
-      ctx.textAlign = "left";
+      ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = THEME.gold;
-      ctx.font = `bold 18px ${THEME.font}`;
-      ctx.fillText("归元弈", 18, this.safeTop + 13);
+      ctx.fillStyle = "rgba(216, 184, 118, 0.14)";
+      ctx.font = `10px ${THEME.font}`;
+      ctx.fillText("归元弈", this.width / 2, this.safeTop + 3);
       ctx.restore();
     }
     render(ctx) {
-      super.render(ctx);
+      const shake = this.shakeOffset;
       ctx.save();
-      this.drawDecisionGuide(ctx);
+      if (shake.x !== 0 || shake.y !== 0) {
+        ctx.translate(shake.x, shake.y);
+      }
+      super.render(ctx);
       ctx.restore();
     }
     placeResult() {
       if (this.lastAction === void 0) return;
       this.lastAction.resize(this.width - 20);
-      const compact = this.height < 650 || this.safeTop > 24;
-      const buttonHeight = compact ? ACTION_BAR_RESERVED_HEIGHT : Math.max(ACTION_BAR_RESERVED_HEIGHT, this.actionBar?.contentHeight ?? 0);
-      this.lastAction.y = this.height - this.safeBottom - buttonHeight - 42;
-    }
-    /** One permanent legend; the readable last-action strip owns the remaining footer. */
-    drawDecisionGuide(ctx) {
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = THEME.muted;
-      ctx.font = `11px ${THEME.font}`;
-      const b = this.board.layout;
-      const yGui = b.centerY + b.outerRadius + b.sealSize * LEGEND_BASELINE_RATIO;
-      ctx.fillText("木示例", this.width * 0.5 / 4 - 13, yGui);
-      ctx.fillText("左阴 · 右阳", this.width / 2, yGui);
-      const yLevels = yGui + 20;
-      for (const [index, level] of [-1, 0, 1, 2].entries()) {
-        const column = this.width * (index + 0.5) / 4;
-        drawYinYangFish(ctx, column - 13, yLevels, 7, Polarity.YIN, level, WuXing.WOOD);
-        drawYinYangFish(ctx, column - 13, yLevels, 7, Polarity.YANG, level, WuXing.WOOD);
-        ctx.fillStyle = THEME.ivory;
-        ctx.textAlign = "left";
-        ctx.fillText(LEVEL_LABEL[level], column - 2, yLevels);
-      }
+      const hasButtons = this.actionBar.visible && !this.actionBar.isDismissing && this.actionBar.contentHeight > 0;
+      const bottomEdge = hasButtons ? this.height - this.safeBottom - this.actionBar.contentHeight - 8 : this.height - this.safeBottom - 8;
+      this.lastAction.y = bottomEdge - ACTION_RESULT_COLLAPSED_HEIGHT;
     }
   }
   function opponentOf(player) {
@@ -6327,6 +8513,93 @@ ${prompt}`;
     const polarity = action?.polarity ?? (actionType === ActionType.BURST ? Polarity.YIN : tianGan?.polarity) ?? Polarity.YANG;
     const isAttack = isAttackAction(actionType);
     return { player: isAttack ? opponentOf(actor) : actor, element, polarity };
+  }
+  function withUpdatedBoards(state, boards) {
+    return {
+      ...state,
+      players: {
+        ...state.players,
+        P1: { ...state.players.P1, board: boards.P1 },
+        P2: { ...state.players.P2, board: boards.P2 }
+      }
+    };
+  }
+  function buildBurstIntermediateStates(beforeState, actionType, actor, sourceElement, target, explicitConsumePolarity) {
+    const consumePolarity = explicitConsumePolarity ?? (actionType === ActionType.BURST ? Polarity.YIN : Polarity.YANG);
+    const afterDrain = {
+      P1: { ...beforeState.players.P1.board },
+      P2: { ...beforeState.players.P2.board }
+    };
+    const sourceBefore = beforeState.players[actor].board[sourceElement];
+    afterDrain[actor] = {
+      ...afterDrain[actor],
+      [sourceElement]: {
+        ...sourceBefore,
+        [consumePolarity]: clampNodeLevel(sourceBefore[consumePolarity] - 1)
+      }
+    };
+    const afterHit1 = {
+      P1: { ...afterDrain.P1 },
+      P2: { ...afterDrain.P2 }
+    };
+    const beforeTarget = afterDrain[target.player][target.element];
+    if (actionType === ActionType.BURST) {
+      const p12 = getPlusTargetPolarity(beforeTarget);
+      const pass1Overload = p12 === null;
+      const pass1Polarity2 = p12 ?? Polarity.YIN;
+      const pass1Delta2 = pass1Overload ? -1 : 1;
+      const after1Node2 = {
+        ...beforeTarget,
+        [pass1Polarity2]: clampNodeLevel(beforeTarget[pass1Polarity2] + pass1Delta2)
+      };
+      afterHit1[target.player] = {
+        ...afterHit1[target.player],
+        [target.element]: after1Node2
+      };
+      const p22 = getPlusTargetPolarity(after1Node2);
+      const pass2Overload = p22 === null;
+      const pass2Polarity2 = p22 ?? Polarity.YIN;
+      const pass2Delta2 = pass2Overload ? -1 : 1;
+      return {
+        consumePolarity,
+        afterDrain,
+        afterHit1,
+        pass1Polarity: pass1Polarity2,
+        pass1Delta: pass1Delta2,
+        pass1Overload,
+        pass2Polarity: pass2Polarity2,
+        pass2Delta: pass2Delta2,
+        pass2Overload
+      };
+    }
+    const p1 = getMinusTargetPolarity(beforeTarget);
+    const pass1Polarity = p1;
+    const pass1Delta = p1 === null ? 0 : -1;
+    let after1Node = beforeTarget;
+    if (p1 !== null) {
+      after1Node = {
+        ...beforeTarget,
+        [p1]: clampNodeLevel(beforeTarget[p1] - 1)
+      };
+      afterHit1[target.player] = {
+        ...afterHit1[target.player],
+        [target.element]: after1Node
+      };
+    }
+    const p2 = getMinusTargetPolarity(after1Node);
+    const pass2Polarity = p2;
+    const pass2Delta = p2 === null ? 0 : -1;
+    return {
+      consumePolarity,
+      afterDrain,
+      afterHit1,
+      pass1Polarity,
+      pass1Delta,
+      pass1Overload: false,
+      pass2Polarity,
+      pass2Delta,
+      pass2Overload: false
+    };
   }
   function resolveLoadedCharacterDimensions(image, fallbackSize = CHARACTER_ATLAS_SIZE) {
     const valid = (value) => typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -6493,6 +8766,44 @@ ${prompt}`;
       () => onLoaded(null)
     );
   }
+  const BATTLE_BG_PATH = "assets/battle_bg.jpg";
+  const BATTLE_BG_SIZE = { width: 768, height: 1376 };
+  function loadWechatBackgroundImage(host, onLoaded) {
+    let image;
+    try {
+      image = host.createImage();
+    } catch {
+      onLoaded(null);
+      return;
+    }
+    let settled = false;
+    const finish = () => {
+      if (settled) return false;
+      settled = true;
+      pendingImages.delete(image);
+      image.onload = null;
+      image.onerror = null;
+      return true;
+    };
+    pendingImages.add(image);
+    image.onload = () => {
+      if (!finish()) return;
+      const dimensions = resolveLoadedCharacterDimensions(image, BATTLE_BG_SIZE);
+      onLoaded({
+        image,
+        width: dimensions.width,
+        height: dimensions.height
+      });
+    };
+    image.onerror = () => {
+      if (finish()) onLoaded(null);
+    };
+    try {
+      image.src = BATTLE_BG_PATH;
+    } catch {
+      if (finish()) onLoaded(null);
+    }
+  }
   function loadWechatDualHdAtlases(host, onAtlas) {
     loadWechatHdAtlas(
       host,
@@ -6514,6 +8825,8 @@ ${prompt}`;
       __publicField(this, "stage");
       /** 本次触摸按下时命中的节点；抬起时与同一节点重合才算一次点击。 */
       __publicField(this, "pressedNode", null);
+      /** 当前悬停命中的节点（仅桌面/鼠标指针移动使用）。 */
+      __publicField(this, "hoveredNode", null);
       this.stage = stage;
     }
     handleTouchStart(screenX, screenY) {
@@ -6529,6 +8842,29 @@ ${prompt}`;
       if (pressed !== null && pressed === target) {
         pressed.onTap?.(screenX, screenY);
       }
+    }
+    /** 鼠标/指针移动：同一节点内移动不重复触发，避免悬停高亮闪烁；按住期间不切换悬停目标。 */
+    handlePointerMove(screenX, screenY) {
+      if (this.pressedNode !== null) {
+        return;
+      }
+      const target = this.stage.hitTest(screenX, screenY);
+      if (target === this.hoveredNode) {
+        return;
+      }
+      const prev = this.hoveredNode;
+      this.hoveredNode = target;
+      prev?.onHoverLeave?.(screenX, screenY);
+      target?.onHoverEnter?.(screenX, screenY);
+    }
+    /** 指针离开画布或取消时清理悬停态。 */
+    handlePointerLeave() {
+      if (this.hoveredNode === null) {
+        return;
+      }
+      const prev = this.hoveredNode;
+      this.hoveredNode = null;
+      prev.onHoverLeave?.(-1, -1);
     }
     /** 绑定 `wx.onTouchStart` / `wx.onTouchEnd` 风格的事件源。 */
     bindTouchEvents(source) {
@@ -6584,6 +8920,7 @@ ${prompt}`;
     stage.onTap = () => scene.handleTap();
     stage.addChild(scene);
     loadWechatDualHdAtlases(wx, (player, atlas) => scene.characters.setHdAtlas(player, atlas));
+    loadWechatBackgroundImage(wx, (bg) => scene.setBackgroundImage(bg));
     const input = new InputManager(stage);
     input.bindTouchEvents(wx);
     scene.start();
