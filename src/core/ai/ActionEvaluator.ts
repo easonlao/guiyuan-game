@@ -16,8 +16,12 @@ export const DEFAULT_STRATEGY_WEIGHTS: StrategyWeights = {
   reachKangJi: 30,
   guiyuanProgress: 35,
   breakOpponentGuiYi: 80,
-  /** 每打中对手 1 点血的价值（高于一次点亮，使 AI 既会进攻也会补防）。 */
-  hpDamage: 750,
+  /**
+   * 每打中对手 1 点血的价值取 600：2026-12-09 实测 500 局平衡自对弈为
+   * 归元 54.4% / 血胜 45.6% / 先手 47.2% / 平均 15.48 回合，最贴近 MCTS 的
+   * 48.1% / 51.9% / 49.1% / 16.3 回合；护栏区间以 AI 实测为准，不按 MCTS 定。
+   */
+  hpDamage: 600,
   suppressNode: 30,
   burstExtraTurn: 70,
   scoreDeltaWeight: 1,
