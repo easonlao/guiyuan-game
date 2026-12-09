@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { ActionType, WuXing, Polarity, TIAN_GAN_LIST } from '../../src/core/types/domain.js';
+import {
+  ActionType,
+  WuXing,
+  Polarity,
+  TIAN_GAN_LIST,
+  OVERCOMING_CYCLE,
+} from '../../src/core/types/domain.js';
 import { createInitialGameState } from '../../src/core/logic/State.js';
 import {
   getAvailableActions,
@@ -23,33 +29,6 @@ describe('ActionCandidates (Legal Action Generator)', () => {
     });
   });
 
-  it('2. When stem node is DAMAGE (-1), should propose AUTO only', () => {
-    let state = createInitialGameState();
-    state = {
-      ...state,
-      players: {
-        ...state.players,
-        P1: {
-          ...state.players.P1,
-          board: {
-            ...state.players.P1.board,
-            [WuXing.WOOD]: { yin: 0, yang: -1 },
-          },
-        },
-      },
-    };
-
-    const jiaWood = TIAN_GAN_LIST.find((tg) => tg.name === '甲')!; // WOOD, YANG
-    const actions = getAvailableActions(state, jiaWood);
-    expect(actions).toHaveLength(1);
-    expect(actions[0]).toEqual({
-      actionType: ActionType.AUTO,
-      player: 'P1',
-      element: WuXing.WOOD,
-      polarity: Polarity.YANG,
-    });
-  });
-
   it('3. When stem node is LIT (1) with YANG stem (甲 WOOD YANG), should propose CONVERT and ATK (WOOD -> EARTH)', () => {
     let state = createInitialGameState();
     state = {
@@ -61,6 +40,13 @@ describe('ActionCandidates (Legal Action Generator)', () => {
           board: {
             ...state.players.P1.board,
             [WuXing.WOOD]: { yin: 0, yang: 1 },
+          },
+        },
+        P2: {
+          ...state.players.P2,
+          board: {
+            ...state.players.P2.board,
+            [WuXing.EARTH]: { yin: 1, yang: 0 },
           },
         },
       },
@@ -77,7 +63,7 @@ describe('ActionCandidates (Legal Action Generator)', () => {
       polarity: Polarity.YIN,
     });
 
-    // Should include ATK against P2 EARTH (yin preferred first when yin > -1)
+    // Should include ATK against P2 EARTH (yin shields first when yin >= 1)
     expect(actions).toContainEqual({
       actionType: ActionType.ATK,
       player: 'P1',
@@ -88,12 +74,12 @@ describe('ActionCandidates (Legal Action Generator)', () => {
 
   it('3b. 先手为 P2 时，破候选读的是对手 P1 的盘面（不是 P2 自己）', () => {
     // currentPlayer = P2，抽中阳干甲（木）。木克土：候选应读 **P1** 的土（yin=1，可破阴侧）。
-    // P2 自己的土故意置为双道损 (-1,-1)：若候选生成把「对手」误算成 P2 自己，破会被错误地封死。
+    // P2 自己的土故意置为双侧虚空 (0,0)：若候选生成把「对手」误算成 P2 自己，破会被错误地封死。
     const state = gameStateWith({
       currentPlayer: 'P2',
       P2: {
         [WuXing.WOOD]: { yin: 0, yang: 1 },
-        [WuXing.EARTH]: { yin: -1, yang: -1 },
+        [WuXing.EARTH]: { yin: 0, yang: 0 },
       },
       P1: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
     });
@@ -158,6 +144,13 @@ describe('ActionCandidates (Legal Action Generator)', () => {
             [WuXing.METAL]: { yin: 1, yang: 1 },
           },
         },
+        P2: {
+          ...state.players.P2,
+          board: {
+            ...state.players.P2.board,
+            [WuXing.WOOD]: { yin: 1, yang: 0 },
+          },
+        },
       },
     };
 
@@ -193,9 +186,9 @@ describe('ActionCandidates (Legal Action Generator)', () => {
     });
   });
 
-  it('5b. 爆发候选不再携带目标侧字段，且相克目标 (-1, -1) 时强破仍在候选集内', () => {
-    // P1 METAL 归一 (1,1)；P2 WOOD 双道损 (-1,-1)。
-    // 门槛只看源节点归一：强破见底即止，但盘面净零仍换取连动与动作分，仍在候选集内。
+  it('5b. 爆发候选不再携带目标侧字段，且相克目标双侧为虚空 (0, 0) 时强破仍在候选集内', () => {
+    // P1 METAL 归一 (1,1)；P2 WOOD 双侧虚空 (0,0)。
+    // 门槛只看源节点归一：对手双侧为空时「破」不可用，但强破仍可用来换取连动。
     let state = createInitialGameState();
     state = {
       ...state,
@@ -212,7 +205,7 @@ describe('ActionCandidates (Legal Action Generator)', () => {
           ...state.players.P2,
           board: {
             ...state.players.P2.board,
-            [WuXing.WOOD]: { yin: -1, yang: -1 },
+            [WuXing.WOOD]: { yin: 0, yang: 0 },
           },
         },
       },
@@ -221,7 +214,7 @@ describe('ActionCandidates (Legal Action Generator)', () => {
     const gengMetal = TIAN_GAN_LIST.find((tg) => tg.name === '庚')!; // METAL, YANG
     const actions = getAvailableActions(state, gengMetal);
 
-    // 相克目标双道损：破被 getMinusTargetPolarity 封死，但强破不封
+    // 相克目标双侧虚空：破被 getMinusTargetPolarity 封死，但强破不封
     expect(actions.some((a) => a.actionType === ActionType.ATK)).toBe(false);
 
     const burst = actions.find((a) => a.actionType === ActionType.BURST)!;
@@ -250,11 +243,11 @@ describe('ActionCandidates (Legal Action Generator)', () => {
     expect(getPlusTargetPolarity({ yin: 2, yang: 0 })).toBe(Polarity.YANG);
     expect(getPlusTargetPolarity({ yin: 2, yang: 2 })).toBeNull();
 
-    // Minus: yin > -1 first
-    expect(getMinusTargetPolarity({ yin: 0, yang: 0 })).toBe(Polarity.YIN);
+    // Minus（阴挡刀）：阴侧 >= 1 先落在阴侧；阴侧为 0 且阳侧 > 0 落在阳侧；双侧为 0 无目标
+    expect(getMinusTargetPolarity({ yin: 0, yang: 0 })).toBeNull();
     expect(getMinusTargetPolarity({ yin: 1, yang: 1 })).toBe(Polarity.YIN);
-    expect(getMinusTargetPolarity({ yin: -1, yang: 0 })).toBe(Polarity.YANG);
-    expect(getMinusTargetPolarity({ yin: -1, yang: -1 })).toBeNull();
+    expect(getMinusTargetPolarity({ yin: 0, yang: 1 })).toBe(Polarity.YANG);
+    expect(getMinusTargetPolarity({ yin: 0, yang: 2 })).toBe(Polarity.YANG);
   });
 
   it('7. Game Over state should yield 0 actions', () => {
@@ -264,7 +257,7 @@ describe('ActionCandidates (Legal Action Generator)', () => {
     expect(getAvailableActions(state, jiaWood)).toHaveLength(0);
   });
 
-  describe('8. Comprehensive 5-Element Coverage: Void (0) and Damage (-1) AUTO Exclusivity', () => {
+  describe('8. Comprehensive 5-Element Coverage: Void (0) AUTO Exclusivity', () => {
     const ALL_ELEMENTS = [WuXing.WOOD, WuXing.FIRE, WuXing.EARTH, WuXing.METAL, WuXing.WATER];
 
     for (const element of ALL_ELEMENTS) {
@@ -298,115 +291,6 @@ describe('ActionCandidates (Legal Action Generator)', () => {
           polarity: Polarity.YIN,
         });
       });
-
-      it(`returns EXACTLY 1 action (AUTO) when ${element} YANG stem is DAMAGE (-1)`, () => {
-        let state = createInitialGameState();
-        state = {
-          ...state,
-          players: {
-            ...state.players,
-            P1: {
-              ...state.players.P1,
-              board: {
-                ...state.players.P1.board,
-                [element]: { yin: 0, yang: -1 },
-              },
-            },
-          },
-        };
-        const actions = getAvailableActions(state, yangStem);
-        expect(actions).toHaveLength(1);
-        expect(actions[0]).toEqual({
-          actionType: ActionType.AUTO,
-          player: 'P1',
-          element,
-          polarity: Polarity.YANG,
-        });
-      });
-
-      it(`returns EXACTLY 1 action (AUTO) when ${element} YIN stem is DAMAGE (-1)`, () => {
-        let state = createInitialGameState();
-        state = {
-          ...state,
-          players: {
-            ...state.players,
-            P1: {
-              ...state.players.P1,
-              board: {
-                ...state.players.P1.board,
-                [element]: { yin: -1, yang: 0 },
-              },
-            },
-          },
-        };
-        const actions = getAvailableActions(state, yinStem);
-        expect(actions).toHaveLength(1);
-        expect(actions[0]).toEqual({
-          actionType: ActionType.AUTO,
-          player: 'P1',
-          element,
-          polarity: Polarity.YIN,
-        });
-      });
-
-      it(`returns EXACTLY 1 action (AUTO) when ${element} is VOID (0) even if all other 4 elements are GuiYi`, () => {
-        let state = createInitialGameState();
-        const boardWithOtherGuiYi = { ...state.players.P1.board };
-        for (const otherEl of ALL_ELEMENTS) {
-          if (otherEl !== element) {
-            boardWithOtherGuiYi[otherEl] = { yin: 1, yang: 1 };
-          }
-        }
-        state = {
-          ...state,
-          players: {
-            ...state.players,
-            P1: {
-              ...state.players.P1,
-              board: boardWithOtherGuiYi,
-            },
-          },
-        };
-
-        const actions = getAvailableActions(state, yangStem);
-        expect(actions).toHaveLength(1);
-        expect(actions[0]).toEqual({
-          actionType: ActionType.AUTO,
-          player: 'P1',
-          element,
-          polarity: Polarity.YANG,
-        });
-      });
-
-      it(`returns EXACTLY 1 action (AUTO) when ${element} is DAMAGE (-1) even if all other 4 elements are GuiYi`, () => {
-        let state = createInitialGameState();
-        const boardWithOtherGuiYi = { ...state.players.P1.board };
-        for (const otherEl of ALL_ELEMENTS) {
-          if (otherEl !== element) {
-            boardWithOtherGuiYi[otherEl] = { yin: 1, yang: 1 };
-          }
-        }
-        boardWithOtherGuiYi[element] = { yin: 0, yang: -1 };
-        state = {
-          ...state,
-          players: {
-            ...state.players,
-            P1: {
-              ...state.players.P1,
-              board: boardWithOtherGuiYi,
-            },
-          },
-        };
-
-        const actions = getAvailableActions(state, yangStem);
-        expect(actions).toHaveLength(1);
-        expect(actions[0]).toEqual({
-          actionType: ActionType.AUTO,
-          player: 'P1',
-          element,
-          polarity: Polarity.YANG,
-        });
-      });
     }
   });
 
@@ -432,6 +316,13 @@ describe('ActionCandidates (Legal Action Generator)', () => {
               board: {
                 ...state.players.P1.board,
                 [element]: { yin: 1, yang: 1 },
+              },
+            },
+            P2: {
+              ...state.players.P2,
+              board: {
+                ...state.players.P2.board,
+                [OVERCOMING_CYCLE[element]]: { yin: 1, yang: 0 },
               },
             },
           },
@@ -469,6 +360,13 @@ describe('ActionCandidates (Legal Action Generator)', () => {
               board: {
                 ...state.players.P1.board,
                 [element]: { yin: 1, yang: 1 },
+              },
+            },
+            P2: {
+              ...state.players.P2,
+              board: {
+                ...state.players.P2.board,
+                [OVERCOMING_CYCLE[element]]: { yin: 1, yang: 0 },
               },
             },
           },
@@ -521,6 +419,13 @@ describe('ActionCandidates (Legal Action Generator)', () => {
             P1: {
               ...state.players.P1,
               board,
+            },
+            P2: {
+              ...state.players.P2,
+              board: {
+                ...state.players.P2.board,
+                [OVERCOMING_CYCLE[element]]: { yin: 1, yang: 0 },
+              },
             },
           },
         };
@@ -640,6 +545,13 @@ describe('ActionCandidates (Legal Action Generator)', () => {
               [WuXing.WOOD]: { yin: 1, yang: 2 },
             },
           },
+          P2: {
+            ...state.players.P2,
+            board: {
+              ...state.players.P2.board,
+              [WuXing.EARTH]: { yin: 1, yang: 0 },
+            },
+          },
         },
       };
 
@@ -664,6 +576,13 @@ describe('ActionCandidates (Legal Action Generator)', () => {
             board: {
               ...state.players.P1.board,
               [WuXing.WOOD]: { yin: 0, yang: 2 },
+            },
+          },
+          P2: {
+            ...state.players.P2,
+            board: {
+              ...state.players.P2.board,
+              [WuXing.EARTH]: { yin: 1, yang: 0 },
             },
           },
         },
@@ -744,30 +663,9 @@ describe('ActionCandidates (Legal Action Generator)', () => {
       expect(actions.some((a) => a.actionType === ActionType.CONVERT)).toBe(true);
     });
 
-    it('allows CONVERT when opposite polarity is DAMAGE (-1)', () => {
-      let state = createInitialGameState();
-      state = {
-        ...state,
-        players: {
-          ...state.players,
-          P1: {
-            ...state.players.P1,
-            board: {
-              ...state.players.P1.board,
-              [WuXing.WOOD]: { yin: -1, yang: 1 },
-            },
-          },
-        },
-      };
-
-      const jiaWood = TIAN_GAN_LIST.find((tg) => tg.name === '甲')!; // WOOD, YANG
-      const actions = getAvailableActions(state, jiaWood);
-      expect(actions.some((a) => a.actionType === ActionType.CONVERT)).toBe(true);
-    });
-
     it('generates PASS (and strictly NOT AUTO) when mid-state player has no legal actions', () => {
       let state = createInitialGameState();
-      // P1 has WOOD at (1, 1), P2 has EARTH (WOOD overcomes EARTH) at (-1, -1)
+      // P1 has WOOD at (1, 1), P2 has EARTH (WOOD overcomes EARTH) at (0, 0)
       // Burst actions are disabled during extra turn
       state = {
         ...state,
@@ -783,7 +681,7 @@ describe('ActionCandidates (Legal Action Generator)', () => {
             ...state.players.P2,
             board: {
               ...state.players.P2.board,
-              [WuXing.EARTH]: { yin: -1, yang: -1 },
+              [WuXing.EARTH]: { yin: 0, yang: 0 },
             },
           },
         },
@@ -794,7 +692,7 @@ describe('ActionCandidates (Legal Action Generator)', () => {
       const actions = getAvailableActions(state, jiaWood, { isExtraTurn: true });
 
       // No CONVERT because yin = 1
-      // No ATK because P2 EARTH is (-1, -1)
+      // No ATK because P2 EARTH is (0, 0): neither side can be struck
       // No BURST because isExtraTurn: true
       // Therefore, actions MUST be PASS!
       expect(actions).toHaveLength(1);
@@ -891,9 +789,15 @@ describe('ActionCandidates (Legal Action Generator)', () => {
         polarity: Polarity.YIN,
       });
 
-      // ATK：阳干 + 相克目标未到底
+      // ATK：阳干 + 相克目标有可打的一侧
       expect(
-        getAvailableActions(gameStateWith({ P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } } }), jiaWood),
+        getAvailableActions(
+          gameStateWith({
+            P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
+            P2: { [WuXing.EARTH]: { yin: 1 } },
+          }),
+          jiaWood,
+        ),
       ).toContainEqual({
         actionType: ActionType.ATK,
         player: 'P1',
@@ -921,7 +825,7 @@ describe('ActionCandidates (Legal Action Generator)', () => {
               [WuXing.WOOD]: { yin: 1, yang: 1 },
               [WuXing.FIRE]: { yin: 2, yang: 2 },
             },
-            P2: { [WuXing.EARTH]: { yin: -1, yang: -1 } },
+            P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
           }),
           jiaWood,
           { isExtraTurn: true },
