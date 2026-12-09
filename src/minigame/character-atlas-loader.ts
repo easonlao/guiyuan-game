@@ -274,6 +274,56 @@ function loadWechatHdAtlas(
   );
 }
 
+export const BATTLE_BG_PATH = 'assets/battle_bg.jpg';
+export const BATTLE_BG_SIZE = { width: 768, height: 1376 } as const;
+
+export interface BackgroundImageAsset {
+  readonly image: CanvasImageSource;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Loads the battle background image directly; falls back to null on error. */
+export function loadWechatBackgroundImage(
+  host: WechatCharacterImageHost,
+  onLoaded: (bg: BackgroundImageAsset | null) => void,
+): void {
+  let image: WechatCharacterImage;
+  try {
+    image = host.createImage();
+  } catch {
+    onLoaded(null);
+    return;
+  }
+  let settled = false;
+  const finish = (): boolean => {
+    if (settled) return false;
+    settled = true;
+    pendingImages.delete(image);
+    image.onload = null;
+    image.onerror = null;
+    return true;
+  };
+  pendingImages.add(image);
+  image.onload = () => {
+    if (!finish()) return;
+    const dimensions = resolveLoadedCharacterDimensions(image, BATTLE_BG_SIZE);
+    onLoaded({
+      image: image as unknown as CanvasImageSource,
+      width: dimensions.width,
+      height: dimensions.height,
+    });
+  };
+  image.onerror = () => {
+    if (finish()) onLoaded(null);
+  };
+  try {
+    image.src = BATTLE_BG_PATH;
+  } catch {
+    if (finish()) onLoaded(null);
+  }
+}
+
 /** Loads both P1 and P2 5×6 HD animated sprite atlases for WeChat and compatible hosts. */
 export function loadWechatDualHdAtlases(
   host: WechatCharacterImageHost,
