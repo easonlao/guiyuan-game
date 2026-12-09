@@ -10,7 +10,7 @@ import {
   type ActionValue,
 } from '../../tools/ActionValueCensus.js';
 
-/** 全零计分配置：证明价值函数可注入 PointsConfig，且 scoreDeltaPoints 归零。 */
+/** 全零估值配置：证明价值函数可注入 PointsConfig，且规则估值分分量归零。 */
 const ZERO_POINTS_CONFIG: PointsConfig = {
   ACTION: {
     AUTO: 0,
@@ -21,15 +21,12 @@ const ZERO_POINTS_CONFIG: PointsConfig = {
     BURST_ATK: 0,
   },
   STATE_CHANGE: {
-    REPAIR_DMG: { yang: 0, yin: 0 },
     LIGHT_UP: 0,
     BLESSING: 0,
-    CAUSE_DMG: { yang: 0, yin: 0 },
     BREAK_LIGHT: { yang: 0, yin: 0 },
     WEAKEN: 0,
   },
   GUI_YI_MILESTONE: 0,
-  DAMAGE_PENALTY: 0,
 };
 
 function tianGanNamed(name: string) {
@@ -46,11 +43,11 @@ function byType(observations: readonly ActionValue[], actionType: ActionType): A
 
 describe('动作价值普查：盘面动作价值排序', () => {
   it('在构造盘面上给出可用动作的价值排序（不是胜率）', () => {
-    // 甲（木阳）天干：己方木节点归一 (1,1)，对手土节点虚空 (0,0)。
+    // 甲（木阳）天干：己方木节点归一 (1,1)，对手土节点阴侧已点亮 (1,0)。
     // 可用动作：破(ATK) / 强化(BURST) / 强破(BURST_ATK)。
     const state = gameStateWith({
       P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-      P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+      P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
       currentPlayer: 'P1',
     });
     const observations = evaluateActionValues(state, tianGanNamed('甲'));
@@ -60,24 +57,37 @@ describe('动作价值普查：盘面动作价值排序', () => {
     );
 
     const ranked = [...observations].sort((a, b) => b.value - a.value);
-    // 双级强化后，本盘面的最优动作从强破变为强化（消耗归一换连动 + 两级盘面收益）。
+    // 本盘面（对手土阴侧 1、阳侧 0，两下攻击都被挡下、一滴血打不进去）最优动作是强化。
     expect(ranked[0].actionType).toBe(ActionType.BURST);
     expect(ranked[0].value).toBeGreaterThan(ranked[1].value);
 
-    // 价值 = 盘面分量 + 规则得分分量；两者都可见。
+    // 价值 = 盘面分量 + 规则估值分分量；两者都可见。
     for (const observation of observations) {
       expect(observation.boardScore + observation.scoreDeltaPoints).toBeCloseTo(
         observation.value,
         9,
       );
     }
-    expect(byType(observations, ActionType.ATK).scoreDeltaPoints).toBeGreaterThan(0);
+  });
+
+  it('对手阴侧为空时，强破打进 2 滴血，价值高于强化', () => {
+    // 对手土 (0,1)：阴侧为空、阳侧已点亮，强破两下都打中。
+    const state = gameStateWith({
+      P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
+      P2: { [WuXing.EARTH]: { yin: 0, yang: 1 } },
+      currentPlayer: 'P1',
+    });
+    const observations = evaluateActionValues(state, tianGanNamed('甲'));
+
+    const ranked = [...observations].sort((a, b) => b.value - a.value);
+    expect(ranked[0].actionType).toBe(ActionType.BURST_ATK);
+    expect(byType(observations, ActionType.BURST_ATK).isOptimal).toBe(true);
   });
 
   it('报出盘面内被支配动作（严格低于同盘面另一可用动作）', () => {
     const state = gameStateWith({
       P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-      P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+      P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
       currentPlayer: 'P1',
     });
     const observations = evaluateActionValues(state, tianGanNamed('甲'));
@@ -119,11 +129,11 @@ describe('动作价值普查：盘面覆盖', () => {
     expect(phaseKeys).toContain('endgame');
   });
 
-  it('覆盖两个阶跃条件：目标侧为加持 / 对手全道损，以及 plain 对照', () => {
+  it('覆盖两个阶跃条件：目标侧为加持 / 对手双侧虚空，以及 plain 对照', () => {
     const conditionKeys = new Set(report.boards.map((board) => board.stepConditionKey));
     expect(conditionKeys).toContain('plain');
     expect(conditionKeys).toContain('target-blessed');
-    expect(conditionKeys).toContain('opponent-all-damaged');
+    expect(conditionKeys).toContain('opponent-all-void');
   });
 
   it('每个被测盘面都遍历全部 10 个天干（5 元素 × 2 极性）', () => {
@@ -177,7 +187,7 @@ describe('口径锁：压制 = 等级下降量（measureBoardDiff.suppressionLev
 });
 
 describe('动作价值普查：可注入计分配置与规则开关', () => {
-  it('注入全零 PointsConfig 时，规则得分分量全部归零、价值等于盘面分量', () => {
+  it('注入全零 PointsConfig 时，规则估值分分量全部归零、价值等于盘面分量', () => {
     const report = runActionValueCensus({ pointsConfig: ZERO_POINTS_CONFIG });
 
     expect(report.observations.length).toBeGreaterThan(0);
@@ -187,7 +197,7 @@ describe('动作价值普查：可注入计分配置与规则开关', () => {
     }
   });
 
-  it('开启 board-only 规则开关时，规则得分分量全部归零', () => {
+  it('开启 board-only 规则开关时，规则估值分分量全部归零', () => {
     const report = runActionValueCensus({ rules: { isBoardOnly: true } });
 
     expect(report.observations.length).toBeGreaterThan(0);
