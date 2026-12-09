@@ -14,18 +14,18 @@ import { estimateTextWidth } from '../text-metrics.js';
 import { drawPanel, THEME } from '../theme.js';
 import { Node } from './node.js';
 
-/** 按钮内边距与字号（保持原有命中区尺寸）。 */
-const PADDING_X = 12;
-const PADDING_Y = 8;
-const LABEL_FONT_SIZE = 14;
-const SUB_LABEL_FONT_SIZE = 10;
-const LABEL_LINE_HEIGHT = 20;
-const SUB_LABEL_LINE_HEIGHT = 14;
-/** 最小按钮宽度，保证短标签（如【破】）也有可点面积。 */
-const MIN_WIDTH = 72;
+/** 按钮内边距与字号（舒展留白 + 清晰易读）。 */
+const PADDING_X = 16;
+const PADDING_Y = 12;
+const LABEL_FONT_SIZE = 15;
+const SUB_LABEL_FONT_SIZE = 11;
+const LABEL_LINE_HEIGHT = 22;
+const SUB_LABEL_LINE_HEIGHT = 16;
+/** 最小按钮宽度，保证短标签也有可点面积。 */
+const MIN_WIDTH = 80;
 
-/** 按下时的缩放系数（触觉级微动）。 */
-const DEFAULT_PRESS_SCALE = 0.92;
+/** 按下时的缩放系数（干脆的 0.97× 触觉微缩）。 */
+const DEFAULT_PRESS_SCALE = 0.97;
 
 /** 未被选中时按钮描边与文字的颜色。 */
 const DEFAULT_COLOR = THEME.jade;
@@ -47,8 +47,12 @@ export interface ButtonOptions {
   readonly height?: number;
   /** 初始是否置灰禁用（禁用时不可点击、不响应按压）。 */
   readonly disabled?: boolean;
-  /** 按下时的缩放系数，默认 0.92。 */
+  /** 按下时的缩放系数，默认 0.97。 */
   readonly pressScale?: number;
+  /** 悬停进入回调（桌面指针悬停且未禁用时触发）。 */
+  readonly onHoverEnter?: (button: Button) => void;
+  /** 悬停离开回调。 */
+  readonly onHoverLeave?: (button: Button) => void;
   /** 按下回调（命中并按下时触发，禁用态不触发）；用于「按住预览」这类交互。 */
   readonly onPress?: (button: Button) => void;
   /** 抬起 / 取消回调（与 `onPress` 配对，含手指移出后抬起的手动 / 自动复位）。 */
@@ -66,7 +70,11 @@ export class Button extends Node {
   private readonly tapHandler?: (button: Button) => void;
   private readonly pressHandler?: (button: Button) => void;
   private readonly releaseHandler?: (button: Button) => void;
+  private readonly hoverEnterHandler?: (button: Button) => void;
+  private readonly hoverLeaveHandler?: (button: Button) => void;
   private _disabled: boolean;
+  private _pressed = false;
+  private _hovered = false;
   private _width: number;
   private _height: number;
 
@@ -78,14 +86,18 @@ export class Button extends Node {
     this.tapHandler = options.onTap;
     this.pressHandler = options.onPress;
     this.releaseHandler = options.onRelease;
+    this.hoverEnterHandler = options.onHoverEnter;
+    this.hoverLeaveHandler = options.onHoverLeave;
     this.pressScale = options.pressScale ?? DEFAULT_PRESS_SCALE;
     this._disabled = options.disabled ?? false;
     this._width = options.width ?? autoWidth(this.label, this.subLabel);
     this._height = options.height ?? autoHeight(this.subLabel);
     this.applySize();
-    // `InputManager` 只认 `Node` 上的这三个回调字段，这里包一层接入按压缩放与禁用拦截。
+    // `InputManager` 派发触摸与悬停事件，这里统一包一层状态守卫避免重复触发。
     this.onTouchStart = () => this.press();
     this.onTouchEnd = () => this.release();
+    this.onHoverEnter = () => this.enterHover();
+    this.onHoverLeave = () => this.leaveHover();
     this.onTap = () => {
       if (!this._disabled) {
         this.tapHandler?.(this);
@@ -101,8 +113,17 @@ export class Button extends Node {
   public set disabled(value: boolean) {
     this._disabled = value;
     if (value) {
+      this.leaveHover();
       this.release();
     }
+  }
+
+  public get isPressed(): boolean {
+    return this._pressed;
+  }
+
+  public get isHovered(): boolean {
+    return this._hovered;
   }
 
   public get width(): number {
@@ -128,13 +149,51 @@ export class Button extends Node {
     return { width: this._width, height: this._height };
   }
 
-  /** 按下：进入缩放反馈态（禁用时忽略）。 */
+  /** 保持按下微缩（0.97×）期间命中矩形不随视觉缩水，避免边缘点击失灵。 */
+  public override containsPoint(localX: number, localY: number): boolean {
+    const area = this.hitArea;
+    if (area === null) {
+      return false;
+    }
+    const unscaledX = localX * this.scaleX;
+    const unscaledY = localY * this.scaleY;
+    return (
+      unscaledX >= area.x &&
+      unscaledX <= area.x + area.width &&
+      unscaledY >= area.y &&
+      unscaledY <= area.y + area.height
+    );
+  }
+
+  /** 悬停进入（禁用时忽略，已悬停时不重复触发）。 */
+  public enterHover(): void {
+    if (this._disabled || this._hovered) {
+      return;
+    }
+    this._hovered = true;
+    this.hoverEnterHandler?.(this);
+  }
+
+  /** 悬停离开。 */
+  public leaveHover(): void {
+    if (!this._hovered) {
+      return;
+    }
+    this._hovered = false;
+    this.hoverLeaveHandler?.(this);
+  }
+
+  /** 按下：进入 0.97× 缩放反馈态（禁用时忽略，幂等保稳不闪烁）。 */
   public press(): void {
     if (this._disabled) {
       return;
     }
     this.scaleX = this.pressScale;
     this.scaleY = this.pressScale;
+    if (this._pressed) {
+      return;
+    }
+    this._pressed = true;
     this.pressHandler?.(this);
   }
 
@@ -142,7 +201,19 @@ export class Button extends Node {
   public release(): void {
     this.scaleX = 1;
     this.scaleY = 1;
+    if (!this._pressed) {
+      return;
+    }
+    this._pressed = false;
     this.releaseHandler?.(this);
+  }
+
+  /** 面板收起/切换时静默清理全部残留按压与悬停态。 */
+  public resetInteractionState(): void {
+    this._pressed = false;
+    this._hovered = false;
+    this.scaleX = 1;
+    this.scaleY = 1;
   }
 
   /** 画一个底色方块 + 描边 + 标题/副标题；变换与透明度已由 `Node.render` 就位。 */
@@ -150,6 +221,7 @@ export class Button extends Node {
     const left = -this._width / 2;
     const top = -this._height / 2;
     const accent = this._disabled ? DISABLED_COLOR : this.color;
+    const active = !this._disabled && (this._pressed || this._hovered || this.scaleX < 1);
     drawPanel(
       ctx,
       left,
@@ -157,17 +229,29 @@ export class Button extends Node {
       this._width,
       this._height,
       accent,
-      this._disabled ? THEME.deep : this.scaleX < 1 ? THEME.panelRaised : THEME.panel,
+      this._disabled ? THEME.deep : active ? THEME.panelRaised : THEME.panel,
     );
+    ctx.save();
+    ctx.globalAlpha *= active ? 0.96 : 0.78;
     ctx.fillStyle = accent;
-    ctx.fillRect(left + 8, top + 9, 3, this._height - 18);
+    const barHeight = Math.max(4, this._height - 22);
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(left + 10, top + 11, 3, barHeight, 1.5);
+      ctx.fill();
+    } else {
+      ctx.fillRect(left + 10, top + 11, 3, barHeight);
+    }
+    ctx.restore();
 
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
+    ctx.textBaseline = 'middle';
     ctx.fillStyle = this._disabled ? DISABLED_COLOR : THEME.ivory;
     ctx.font = `bold ${LABEL_FONT_SIZE}px ${THEME.font}`;
-    ctx.fillText(this.label, 0, top + PADDING_Y + LABEL_LINE_HEIGHT / 2);
-    if (this.subLabel !== '') {
+    if (this.subLabel === '') {
+      ctx.fillText(this.label, 0, 0);
+    } else {
+      ctx.fillText(this.label, 0, top + PADDING_Y + LABEL_LINE_HEIGHT / 2);
       ctx.fillStyle = this._disabled ? DISABLED_COLOR : SUB_LABEL_COLOR;
       ctx.font = `${SUB_LABEL_FONT_SIZE}px ${THEME.font}`;
       ctx.fillText(

@@ -142,6 +142,33 @@ describe('Minigame InputManager: touch dispatch', () => {
 
     expect(taps).toEqual(['over']);
   });
+
+  it('tracks pointer hover enter/leave without flickering inside the same node', () => {
+    const stage = new Container();
+    const node = createInteractiveNode();
+    const events: string[] = [];
+    node.onHoverEnter = () => events.push('enter');
+    node.onHoverLeave = () => events.push('leave');
+    stage.addChild(node);
+    const input = new InputManager(stage);
+
+    input.handlePointerMove(110, 100);
+    input.handlePointerMove(120, 105);
+    expect(events).toEqual(['enter']);
+
+    // 按住期间移动不切走悬停目标
+    input.handleTouchStart(120, 105);
+    input.handlePointerMove(0, 0);
+    expect(events).toEqual(['enter']);
+    input.handleTouchEnd(120, 105);
+
+    input.handlePointerMove(0, 0);
+    expect(events).toEqual(['enter', 'leave']);
+
+    input.handlePointerMove(110, 100);
+    input.handlePointerLeave();
+    expect(events).toEqual(['enter', 'leave', 'enter', 'leave']);
+  });
 });
 
 describe('Minigame InputManager: wx touch event source', () => {
