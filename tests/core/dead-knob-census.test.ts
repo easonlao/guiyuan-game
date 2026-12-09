@@ -7,8 +7,8 @@
  * 这里做的是**逐参数**的三列普查：
  *
  *   (a) AI 估值是否读取它   —— 用 `ActionEvaluator.evaluate(...).score`（AI 的真实估值函数）
- *   (b) 终局判定是否读取它 —— 用 `ActionResolver.resolve(...).nextState.players[].score`（终局分数/胜负）
- *   (c) 扰动后输出是否变化 —— 用同一 `resolve` 的 `scoreDelta` + 终局分数 + 盘面快照
+ *   (b) 终局判定是否读取它 —— 血量版不读任何估值参数，恒为 false
+ *   (c) 扰动后 AI 估值分是否变化 —— 用同一 `resolve` 返回的 `scoreDelta`
  *
  * 接缝（spec Implementation Decisions 1–3，不新增第三个）：
  *   - 主接缝：HeadlessMatch.run / HeadlessBenchmark.run
@@ -17,7 +17,7 @@
  * 已确认结论（见文档）：
  *   - 死旋钮（已由 dead-scoring-code-removal 工单删除）：RARITY_MULTIPLIER、NO_RARITY_ACTIONS、
  *     ACTION.DISSIPATE、ACTION.PASS —— 本清单不再收录
- *   - 仅终局生效（AI 不可见）：DAMAGE_PENALTY
+ *   - 终局判定只读血量与盘面，不读任何估值参数；估值参数仍由 AI 经 `scoreDelta` 读取。
  *   - 规则开关 isBoardOnly 的活消费者是估值器；无头入口的 `rules` 在策略为权重模板时
  *     与 scoreConfig 一起绑定 AI 估值器（活）。TurnManager / ActionCandidates 上的
  *     `rules` 转发已由 dead-scoring-code-removal 工单删除。
@@ -66,32 +66,26 @@ function aiValuation(config: PointsConfig, s: Scenario): number {
   return evaluator.evaluate(s.state, s.tianGan, s.action).score;
 }
 
-/** 终局分数 + 行为快照（ActionResolver 即终局结算与状态转移的唯一入口）。 */
+/** 终局判定 + AI 启发式快照；血量版没有终局分数。 */
 function settlement(
   config: PointsConfig,
   s: Scenario,
 ): {
-  readonly score: number;
   readonly scoreDelta: number;
   readonly board: unknown;
+  readonly hp: number;
 } {
   const resolver = new ActionResolver(new ScoreCalculator(config));
   const result = resolver.resolve({ ...s.state, currentTianGan: s.tianGan }, s.action);
   return {
-    score: result.nextState.players[s.action.player].score,
     scoreDelta: result.scoreDelta,
     board: result.nextState.players[s.action.player].board,
+    hp: result.nextState.players[s.action.player].hp,
   };
 }
 
 function outputChanged(config: PointsConfig, s: Scenario): boolean {
-  const base = settlement(POINTS_CONFIG, s);
-  const perturbed = settlement(config, s);
-  return (
-    base.score !== perturbed.score ||
-    base.scoreDelta !== perturbed.scoreDelta ||
-    JSON.stringify(base.board) !== JSON.stringify(perturbed.board)
-  );
+  return aiValuation(config, s) !== aiValuation(POINTS_CONFIG, s);
 }
 
 // ---------------------------------------------------------------------------
@@ -126,10 +120,7 @@ function perturbStateScalar(key: 'LIGHT_UP' | 'BLESSING' | 'WEAKEN'): PointsConf
   };
 }
 
-function perturbStatePair(
-  key: 'REPAIR_DMG' | 'CAUSE_DMG' | 'BREAK_LIGHT',
-  polarity: 'yang' | 'yin',
-): PointsConfig {
+function perturbStatePair(key: 'BREAK_LIGHT', polarity: 'yang' | 'yin'): PointsConfig {
   const stateChange = POINTS_CONFIG.STATE_CHANGE;
   return {
     ...POINTS_CONFIG,
@@ -158,7 +149,7 @@ const SCORING_KNOBS: readonly ScoringKnob[] = [
   {
     knob: 'ACTION.AUTO',
     aiReads: true,
-    terminalReads: true,
+    terminalReads: false,
     mutate: () => perturbAction(ActionType.AUTO),
     scenario: () => ({
       state: gameStateWith({ P1: { [WuXing.WOOD]: { yang: 0 } } }),
@@ -169,7 +160,7 @@ const SCORING_KNOBS: readonly ScoringKnob[] = [
   {
     knob: 'ACTION.CONVERT',
     aiReads: true,
-    terminalReads: true,
+    terminalReads: false,
     mutate: () => perturbAction(ActionType.CONVERT),
     scenario: () => ({
       state: gameStateWith({ P1: { [WuXing.WOOD]: { yin: 0, yang: 1 } } }),
@@ -185,7 +176,7 @@ const SCORING_KNOBS: readonly ScoringKnob[] = [
   {
     knob: 'ACTION.TRANS',
     aiReads: true,
-    terminalReads: true,
+    terminalReads: false,
     mutate: () => perturbAction(ActionType.TRANS),
     scenario: () => ({
       state: gameStateWith({ P1: { [WuXing.WOOD]: { yin: 1 }, [WuXing.FIRE]: { yin: 0 } } }),
@@ -201,7 +192,7 @@ const SCORING_KNOBS: readonly ScoringKnob[] = [
   {
     knob: 'ACTION.ATK',
     aiReads: true,
-    terminalReads: true,
+    terminalReads: false,
     mutate: () => perturbAction(ActionType.ATK),
     scenario: () => ({
       state: gameStateWith({
@@ -215,7 +206,7 @@ const SCORING_KNOBS: readonly ScoringKnob[] = [
   {
     knob: 'ACTION.BURST',
     aiReads: true,
-    terminalReads: true,
+    terminalReads: false,
     mutate: () => perturbAction(ActionType.BURST),
     scenario: () => ({
       state: gameStateWith({
@@ -234,7 +225,7 @@ const SCORING_KNOBS: readonly ScoringKnob[] = [
   {
     knob: 'ACTION.BURST_ATK',
     aiReads: true,
-    terminalReads: true,
+    terminalReads: false,
     mutate: () => perturbAction(ActionType.BURST_ATK),
     scenario: () => ({
       state: gameStateWith({
@@ -252,36 +243,9 @@ const SCORING_KNOBS: readonly ScoringKnob[] = [
     }),
   },
   {
-    knob: 'STATE_CHANGE.REPAIR_DMG.yang',
-    aiReads: true,
-    terminalReads: true,
-    mutate: () => perturbStatePair('REPAIR_DMG', 'yang'),
-    scenario: () => ({
-      state: gameStateWith({ P1: { [WuXing.WOOD]: { yang: -1 } } }),
-      tianGan: JIA_WOOD_YANG,
-      action: AUTO_YANG,
-    }),
-  },
-  {
-    knob: 'STATE_CHANGE.REPAIR_DMG.yin',
-    aiReads: true,
-    terminalReads: true,
-    mutate: () => perturbStatePair('REPAIR_DMG', 'yin'),
-    scenario: () => ({
-      state: gameStateWith({ P1: { [WuXing.WOOD]: { yin: -1 } } }),
-      tianGan: YI_WOOD_YIN,
-      action: {
-        actionType: ActionType.AUTO,
-        player: 'P1',
-        element: WuXing.WOOD,
-        polarity: Polarity.YIN,
-      },
-    }),
-  },
-  {
     knob: 'STATE_CHANGE.LIGHT_UP',
     aiReads: true,
-    terminalReads: true,
+    terminalReads: false,
     mutate: () => perturbStateScalar('LIGHT_UP'),
     scenario: () => ({
       state: gameStateWith({ P1: { [WuXing.WOOD]: { yang: 0 } } }),
@@ -292,7 +256,7 @@ const SCORING_KNOBS: readonly ScoringKnob[] = [
   {
     knob: 'STATE_CHANGE.BLESSING',
     aiReads: true,
-    terminalReads: true,
+    terminalReads: false,
     mutate: () => perturbStateScalar('BLESSING'),
     scenario: () => ({
       state: gameStateWith({ P1: { [WuXing.WOOD]: { yin: 1 }, [WuXing.FIRE]: { yang: 1 } } }),
@@ -306,61 +270,23 @@ const SCORING_KNOBS: readonly ScoringKnob[] = [
     }),
   },
   {
-    knob: 'STATE_CHANGE.CAUSE_DMG.yang',
-    aiReads: true,
-    terminalReads: true,
-    mutate: () => perturbStatePair('CAUSE_DMG', 'yang'),
+    knob: 'STATE_CHANGE.BREAK_LIGHT.yang',
+    aiReads: false,
+    terminalReads: false,
+    mutate: () => perturbStatePair('BREAK_LIGHT', 'yang'),
     scenario: () => ({
       state: gameStateWith({
         P1: { [WuXing.WOOD]: { yang: 1 } },
-        P2: { [WuXing.EARTH]: { yang: 0 } },
-      }),
-      tianGan: JIA_WOOD_YANG,
-      action: {
-        actionType: ActionType.ATK,
-        player: 'P1',
-        sourceElement: WuXing.WOOD,
-        polarity: Polarity.YANG,
-      },
-    }),
-  },
-  {
-    knob: 'STATE_CHANGE.CAUSE_DMG.yin',
-    aiReads: true,
-    terminalReads: true,
-    mutate: () => perturbStatePair('CAUSE_DMG', 'yin'),
-    scenario: () => ({
-      state: gameStateWith({
-        P1: { [WuXing.WOOD]: { yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
       }),
       tianGan: JIA_WOOD_YANG,
       action: ATK_YIN,
     }),
   },
   {
-    knob: 'STATE_CHANGE.BREAK_LIGHT.yang',
-    aiReads: true,
-    terminalReads: true,
-    mutate: () => perturbStatePair('BREAK_LIGHT', 'yang'),
-    scenario: () => ({
-      state: gameStateWith({
-        P1: { [WuXing.WOOD]: { yang: 1 } },
-        P2: { [WuXing.EARTH]: { yang: 1 } },
-      }),
-      tianGan: JIA_WOOD_YANG,
-      action: {
-        actionType: ActionType.ATK,
-        player: 'P1',
-        sourceElement: WuXing.WOOD,
-        polarity: Polarity.YANG,
-      },
-    }),
-  },
-  {
     knob: 'STATE_CHANGE.BREAK_LIGHT.yin',
     aiReads: true,
-    terminalReads: true,
+    terminalReads: false,
     mutate: () => perturbStatePair('BREAK_LIGHT', 'yin'),
     scenario: () => ({
       state: gameStateWith({
@@ -374,12 +300,12 @@ const SCORING_KNOBS: readonly ScoringKnob[] = [
   {
     knob: 'STATE_CHANGE.WEAKEN',
     aiReads: true,
-    terminalReads: true,
+    terminalReads: false,
     mutate: () => perturbStateScalar('WEAKEN'),
     scenario: () => ({
       state: gameStateWith({
         P1: { [WuXing.WOOD]: { yang: 1 } },
-        P2: { [WuXing.EARTH]: { yang: 2 } },
+        P2: { [WuXing.EARTH]: { yin: 2 } },
       }),
       tianGan: JIA_WOOD_YANG,
       action: {
@@ -393,7 +319,7 @@ const SCORING_KNOBS: readonly ScoringKnob[] = [
   {
     knob: 'GUI_YI_MILESTONE',
     aiReads: true,
-    terminalReads: true,
+    terminalReads: false,
     mutate: () => ({
       ...POINTS_CONFIG,
       GUI_YI_MILESTONE: (POINTS_CONFIG.GUI_YI_MILESTONE ?? 60) + 1000,
@@ -410,39 +336,15 @@ const SCORING_KNOBS: readonly ScoringKnob[] = [
     }),
   },
   {
-    // 仅终局生效类：只在 MAX_ROUNDS 结算分支从 finalScore 扣减，从不进入 scoreDelta。
-    knob: 'DAMAGE_PENALTY',
-    aiReads: false,
-    terminalReads: true,
-    mutate: () => ({ ...POINTS_CONFIG, DAMAGE_PENALTY: 0 }),
-    scenario: () => ({
-      state: gameStateWith({
-        round: 1,
-        maxRounds: 1,
-        currentPlayer: 'P2',
-        P1: { [WuXing.WOOD]: { yin: -1 } },
-        P2: { [WuXing.FIRE]: { yang: -1 } },
-      }),
-      tianGan: JIA_WOOD_YANG,
-      action: {
-        actionType: ActionType.PASS,
-        player: 'P2',
-        element: WuXing.WOOD,
-        polarity: Polarity.YANG,
-      },
-    }),
-  },
-  {
-    // 进度定价（ticket 06 采纳）：攻击状态分乘 floor + span × (对手归一节点数 / 5)。
-    // 探针用 CAUSE_DMG 生效的 ATK 盘面，扰动 floor/span 即改变 scoreDelta 与终局分数。
+    // 攻击进度定价：探针用阴侧护体 1 -> 0 的 ATK 盘面，扰动 floor/span 即改变 AI 估值分。
     knob: 'ATTACK_PROGRESS_SCALE',
     aiReads: true,
-    terminalReads: true,
+    terminalReads: false,
     mutate: () => ({ ...POINTS_CONFIG, ATTACK_PROGRESS_SCALE: { floor: 5, span: 0 } }),
     scenario: () => ({
       state: gameStateWith({
         P1: { [WuXing.WOOD]: { yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 1 } },
       }),
       tianGan: JIA_WOOD_YANG,
       action: ATK_YIN,
@@ -461,7 +363,6 @@ const POINTS_CONFIG_FIELDS: Record<keyof PointsConfig, true> = {
   ACTION: true,
   STATE_CHANGE: true,
   GUI_YI_MILESTONE: true,
-  DAMAGE_PENALTY: true,
   ATTACK_PROGRESS_SCALE: true,
 };
 
@@ -525,15 +426,12 @@ describe('Ticket 05 — 计分参数普查 (PointsConfig)：AI 估值 / 终局�
         }
       });
 
-      it(`(b) 终局判定读取 = ${row.terminalReads}`, () => {
+      it('(b) 终局判定读取 = false', () => {
         const scenario = row.scenario();
         const control = settlement(POINTS_CONFIG, scenario);
         const perturbed = settlement(row.mutate(), scenario);
-        if (row.terminalReads) {
-          expect(perturbed.score).not.toBe(control.score);
-        } else {
-          expect(perturbed.score).toBe(control.score);
-        }
+        // 终局只由血量、盘面与归元决定；估值配置再变也不能改终局结果。
+        expect(perturbed.hp).toBe(control.hp);
       });
 
       it(`(c) 扰动后输出变化 = ${row.aiReads || row.terminalReads}`, () => {
@@ -543,7 +441,7 @@ describe('Ticket 05 — 计分参数普查 (PointsConfig)：AI 估值 / 终局�
     });
   }
 
-  it('活参数清单（由三列普查派生）', () => {
+  it('活参数清单（AI 估值读取；终局判定一律不读）', () => {
     const live = SCORING_KNOBS.filter((row) => row.aiReads || row.terminalReads).map(
       (row) => row.knob,
     );
@@ -554,17 +452,11 @@ describe('Ticket 05 — 计分参数普查 (PointsConfig)：AI 估值 / 终局�
       'ACTION.ATK',
       'ACTION.BURST',
       'ACTION.BURST_ATK',
-      'STATE_CHANGE.REPAIR_DMG.yang',
-      'STATE_CHANGE.REPAIR_DMG.yin',
       'STATE_CHANGE.LIGHT_UP',
       'STATE_CHANGE.BLESSING',
-      'STATE_CHANGE.CAUSE_DMG.yang',
-      'STATE_CHANGE.CAUSE_DMG.yin',
-      'STATE_CHANGE.BREAK_LIGHT.yang',
       'STATE_CHANGE.BREAK_LIGHT.yin',
       'STATE_CHANGE.WEAKEN',
       'GUI_YI_MILESTONE',
-      'DAMAGE_PENALTY',
       'ATTACK_PROGRESS_SCALE',
     ]);
   });
@@ -573,14 +465,11 @@ describe('Ticket 05 — 计分参数普查 (PointsConfig)：AI 估值 / 终局�
     const dead = SCORING_KNOBS.filter((row) => !row.aiReads && !row.terminalReads).map(
       (row) => row.knob,
     );
-    expect(dead).toEqual([]);
+    expect(dead).toEqual(['STATE_CHANGE.BREAK_LIGHT.yang']);
   });
 
-  it('「仅终局生效」类当前唯一成员是 DAMAGE_PENALTY（终局读、AI 不读）', () => {
-    const terminalOnly = SCORING_KNOBS.filter((row) => row.terminalReads && !row.aiReads).map(
-      (row) => row.knob,
-    );
-    expect(terminalOnly).toEqual(['DAMAGE_PENALTY']);
+  it('终局判定不读取任何估值参数', () => {
+    expect(SCORING_KNOBS.filter((row) => row.terminalReads)).toEqual([]);
   });
 });
 
@@ -616,12 +505,12 @@ describe('Ticket 05 — 活旋钮改变批量指标（同断言下死旋钮若�
     readonly config: PointsConfig;
   }[] = [
     {
-      name: '对照：STATE_CHANGE.CAUSE_DMG 放大 10 倍（活旋钮，断言必须有牙齿）',
+      name: '对照：STATE_CHANGE.BREAK_LIGHT 放大 10 倍（活旋钮，断言必须有牙齿）',
       config: {
         ...POINTS_CONFIG,
         STATE_CHANGE: {
           ...POINTS_CONFIG.STATE_CHANGE,
-          CAUSE_DMG: { yang: 3000, yin: 2500 },
+          BREAK_LIGHT: { yang: 3000, yin: 2500 },
         },
       },
     },
@@ -726,15 +615,6 @@ function withWeights(overrides: Partial<StrategyWeights>): StrategyWeights {
 
 const WEIGHT_KNOBS: readonly WeightKnob[] = [
   {
-    knob: 'repairDamage',
-    mutate: (w) => ({ ...w, repairDamage: w.repairDamage + 1000 }),
-    scenario: () => ({
-      state: gameStateWith({ P1: { [WuXing.WOOD]: { yang: -1 } } }),
-      tianGan: JIA_WOOD_YANG,
-      action: AUTO_YANG,
-    }),
-  },
-  {
     knob: 'lightVoid',
     mutate: (w) => ({ ...w, lightVoid: w.lightVoid + 1000 }),
     scenario: () => ({
@@ -798,12 +678,12 @@ const WEIGHT_KNOBS: readonly WeightKnob[] = [
     }),
   },
   {
-    knob: 'causeDamage',
-    mutate: (w) => ({ ...w, causeDamage: w.causeDamage + 1000 }),
+    knob: 'hpDamage',
+    mutate: (w) => ({ ...w, hpDamage: w.hpDamage + 1000 }),
     scenario: () => ({
       state: gameStateWith({
         P1: { [WuXing.WOOD]: { yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 1 } },
       }),
       tianGan: JIA_WOOD_YANG,
       action: ATK_YIN,

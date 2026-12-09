@@ -70,7 +70,7 @@ describe('Ticket 03: 策略 AI 价值评估器对接与平衡性基线验收', (
       const dilemmaState = gameStateWith({
         P1: {
           [WuXing.WOOD]: { yin: 1, yang: 1 },
-          [WuXing.FIRE]: { yin: -1, yang: 0 },
+          [WuXing.FIRE]: { yin: 0, yang: 0 },
         },
         P2: { [WuXing.EARTH]: { yin: 1, yang: 1 } },
       });

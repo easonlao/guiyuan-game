@@ -194,18 +194,17 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
         const keTarget = OVERCOMING_CYCLE[element];
         const shengTarget = GENERATION_CYCLE[element];
 
-        it(`[${element}] Yang stem (${yangStem.name}) 相生 (2, 2) 且相克 (-1, -1) 时强化与强破并列，强化结算为连动`, () => {
+        it(`[${element}] Yang stem (${yangStem.name}) 相生 (2, 2) 且相克全空时强化与强破并列，强化结算为连动`, () => {
           let state = createInitialGameState();
           // P1: current element is (1, 1) -> CONVERT blocked because opposite (yin) is 1
           // P1: shengTarget is (2, 2) -> 强化门槛放开后仍可发动（满溢则亏）
-          // P2: keTarget is (-1, -1) -> ATK 被封死；强破门槛放开后仍可发动（见底即止）
+          // P2: keTarget 双侧为 0 -> ATK 不可用；强破门槛只看源节点，仍可发动（两下均落空）
           state = {
             ...state,
             players: {
               ...state.players,
               P1: {
                 ...state.players.P1,
-                score: 150,
                 board: {
                   ...state.players.P1.board,
                   [element]: { yin: 1, yang: 1 },
@@ -214,10 +213,9 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
               },
               P2: {
                 ...state.players.P2,
-                score: 80,
                 board: {
                   ...state.players.P2.board,
-                  [keTarget]: { yin: -1, yang: -1 },
+                  [keTarget]: { yin: 0, yang: 0 },
                 },
               },
             },
@@ -244,10 +242,7 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
 
           expect(result.success).toBe(true);
           expect(result.extraTurn).toBe(true);
-          // 相生目标 (2, 2) 净零：100 行为分 + 一次溢出（0 分）+ 一次加持 (200)
-          expect(result.scoreDelta).toBe(300);
-          expect(result.nextState.players.P1.score).toBe(450);
-          expect(result.nextState.players.P2.score).toBe(80);
+          // 相生目标 (2, 2) 净零，连动照旧；AI 估值分不进玩家状态、不参与胜负。
           expect(result.nextState.players.P1.board[element]).toEqual({ yin: 0, yang: 1 });
           expect(result.nextState.players.P1.board[shengTarget]).toEqual({ yin: 2, yang: 2 });
           // 连动：行动权留在 P1，回合不推进
@@ -265,18 +260,17 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
         const shengTarget = GENERATION_CYCLE[element];
         const keTarget = OVERCOMING_CYCLE[element];
 
-        it(`[${element}] Yin stem (${yinStem.name}) 相生 (2, 2) 且相克 (-1, -1) 时强化与强破并列，强化结算为连动`, () => {
+        it(`[${element}] Yin stem (${yinStem.name}) 相生 (2, 2) 且相克全空时强化与强破并列，强化结算为连动`, () => {
           let state = createInitialGameState();
           // P1: current element is (1, 1) -> CONVERT blocked because opposite (yang) is 1
           // P1: shengTarget is (2, 2) -> TRANS blocked；强化门槛放开后仍可发动（满溢则亏）
-          // P2: keTarget is (-1, -1) -> 强破门槛放开后仍可发动（见底即止）
+          // P2: keTarget 双侧为 0 -> 强破门槛只看源节点，仍可发动（两下均落空）
           state = {
             ...state,
             players: {
               ...state.players,
               P1: {
                 ...state.players.P1,
-                score: 200,
                 board: {
                   ...state.players.P1.board,
                   [element]: { yin: 1, yang: 1 },
@@ -285,10 +279,9 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
               },
               P2: {
                 ...state.players.P2,
-                score: 110,
                 board: {
                   ...state.players.P2.board,
-                  [keTarget]: { yin: -1, yang: -1 },
+                  [keTarget]: { yin: 0, yang: 0 },
                 },
               },
             },
@@ -315,9 +308,8 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
 
           expect(result.success).toBe(true);
           expect(result.extraTurn).toBe(true);
-          expect(result.scoreDelta).toBe(300);
-          expect(result.nextState.players.P1.score).toBe(500);
-          expect(result.nextState.players.P2.score).toBe(110);
+          expect(result.nextState.players.P1.hp).toBe(6);
+          expect(result.nextState.players.P2.hp).toBe(7);
           expect(result.nextState.players.P1.board[element]).toEqual({ yin: 0, yang: 1 });
           expect(result.nextState.players.P1.board[shengTarget]).toEqual({ yin: 2, yang: 2 });
           expect(result.nextState.currentPlayer).toBe('P1');
@@ -327,12 +319,12 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
     });
 
     describe('2.3 Non-GuiYi Mid-State Asymmetric Combinations ((2, 1) and (1, 2))', () => {
-      it('强化与强破并列 when stem node is (yin: 2, yang: 1) for Yang stem and ke target is damaged', () => {
+      it('强化与强破并列 when stem node is (yin: 2, yang: 1) for Yang stem and ke target is empty', () => {
         let state = createInitialGameState();
         // WOOD: yin 2, yang 1. Drawn stem is YANG (甲木).
         // Opposite side is YIN (2) -> CONVERT prohibited.
         // Node is GuiYi (yin 2, yang 1) -> BURST available.
-        // Overcoming target EARTH is (-1, -1) -> ATK blocked；强破门槛放开后仍可发动（见底即止）；shengTarget FIRE is (2, 2)
+        // Overcoming target EARTH 双侧全空 -> ATK 不可用；强破门槛只看源归一，仍可发动（两下均落空）；shengTarget FIRE is (2, 2)
         state = {
           ...state,
           players: {
@@ -349,7 +341,7 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
               ...state.players.P2,
               board: {
                 ...state.players.P2.board,
-                [WuXing.EARTH]: { yin: -1, yang: -1 },
+                [WuXing.EARTH]: { yin: 0, yang: 0 },
               },
             },
           },
@@ -360,12 +352,12 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
         expect(actions.map((a) => a.actionType)).toEqual([ActionType.BURST, ActionType.BURST_ATK]);
       });
 
-      it('强化与强破并列 when stem node is (yin: 1, yang: 2) for Yin stem and ke target is damaged', () => {
+      it('强化与强破并列 when stem node is (yin: 1, yang: 2) for Yin stem and ke target is empty', () => {
         let state = createInitialGameState();
         // FIRE: yin 1, yang 2. Drawn stem is YIN (丁火).
         // Opposite side is YANG (2) -> CONVERT prohibited.
         // Node is GuiYi (yin 1, yang 2) -> BURST available.
-        // Generation target EARTH is (2, 2) -> TRANS blocked；overcome target METAL is (-1, -1) -> 强破门槛放开后仍可发动（见底即止）
+        // Generation target EARTH is (2, 2) -> TRANS blocked；overcome target METAL 双侧全空 -> 强破门槛只看源归一，仍可发动（两下均落空）
         state = {
           ...state,
           players: {
@@ -382,7 +374,7 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
               ...state.players.P2,
               board: {
                 ...state.players.P2.board,
-                [WuXing.METAL]: { yin: -1, yang: -1 },
+                [WuXing.METAL]: { yin: 0, yang: 0 },
               },
             },
           },
@@ -398,7 +390,7 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
       it('triggers PASS during extra turn when normal action targets are unavailable', () => {
         let state = createInitialGameState();
         // Extra turn prohibits BURST & BURST_ATK
-        // P1 WOOD (1, 1), P2 EARTH (-1, -1)
+        // P1 WOOD (1, 1), P2 EARTH 双侧全空（普通破不可用）
         state = {
           ...state,
           players: {
@@ -414,7 +406,7 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
               ...state.players.P2,
               board: {
                 ...state.players.P2.board,
-                [WuXing.EARTH]: { yin: -1, yang: -1 },
+                [WuXing.EARTH]: { yin: 0, yang: 0 },
               },
             },
           },
@@ -443,7 +435,6 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
             ...state.players,
             P2: {
               ...state.players.P2,
-              score: 50,
               board: {
                 ...state.players.P2.board,
                 [WuXing.WATER]: { yin: 1, yang: 1 },
@@ -452,10 +443,9 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
             },
             P1: {
               ...state.players.P1,
-              score: 75,
               board: {
                 ...state.players.P1.board,
-                [WuXing.FIRE]: { yin: -1, yang: -1 },
+                [WuXing.FIRE]: { yin: 0, yang: 0 },
               },
             },
           },
@@ -493,7 +483,7 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
       const score = evaluator.evaluate(state, jiaWood, passAction);
 
       expect(score.score).toBe(0);
-      expect(score.breakdown.repairScore).toBe(0);
+      expect(score.breakdown.hpScore).toBe(0);
       expect(score.breakdown.unityScore).toBe(0);
       expect(score.breakdown.suppressionScore).toBe(0);
       expect(score.breakdown.burstScore).toBe(0);
@@ -573,7 +563,6 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
           ...baseState.players,
           P1: {
             ...baseState.players.P1,
-            score: 100,
             board: {
               ...baseState.players.P1.board,
               [WuXing.WOOD]: { yin: 1, yang: 1 },
@@ -582,10 +571,9 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
           },
           P2: {
             ...baseState.players.P2,
-            score: 50,
             board: {
               ...baseState.players.P2.board,
-              [WuXing.EARTH]: { yin: -1, yang: -1 },
+              [WuXing.EARTH]: { yin: 0, yang: 0 },
             },
           },
         },
@@ -607,9 +595,7 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
       const result = turnManager.executeTurnWithStrategy(balancedStrategy);
 
       expect(result.success).toBe(true);
-      // 100 行为分 + 一次溢出（0 分）+ 一次加持 (200)
-      expect(result.scoreDelta).toBe(300);
-      expect(turnManager.getState().players.P1.score).toBe(400);
+      // AI 估值分只影响选招，不进入玩家状态。
       // 连动：行动权留在 P1，回合不推进
       expect(turnManager.getState().currentPlayer).toBe('P1');
       expect(turnManager.isExtraTurnActive()).toBe(true);
@@ -632,8 +618,8 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
 
         expect(result.roundsPlayed).toBeGreaterThanOrEqual(1);
         expect(result.finalState).toBeDefined();
-        expect(typeof result.finalP1Score).toBe('number');
-        expect(typeof result.finalP2Score).toBe('number');
+        expect(typeof result.finalState.players.P1.hp).toBe('number');
+        expect(typeof result.finalState.players.P2.hp).toBe('number');
         expect(['P1', 'P2', 'DRAW', null]).toContain(result.winner);
       }
     });
@@ -651,8 +637,8 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
 
       expect(run1.roundsPlayed).toBe(run2.roundsPlayed);
       expect(run1.winner).toBe(run2.winner);
-      expect(run1.finalP1Score).toBe(run2.finalP1Score);
-      expect(run1.finalP2Score).toBe(run2.finalP2Score);
+      expect(run1.finalState.players.P1.hp).toBe(run2.finalState.players.P1.hp);
+      expect(run1.finalState.players.P2.hp).toBe(run2.finalState.players.P2.hp);
       expect(run1.record.actions).toEqual(run2.record.actions);
     });
   });

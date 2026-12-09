@@ -13,7 +13,6 @@ import {
   balancedStrategy,
   rushGuiyuanStrategy,
   aggressiveStrategy,
-  defensiveStrategy,
 } from '../../src/core/ai/Strategy.js';
 import { HeadlessMatch } from '../../tools/HeadlessMatch.js';
 import { TurnManager } from '../../src/core/logic/TurnManager.js';

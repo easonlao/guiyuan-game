@@ -35,11 +35,7 @@ import {
 import { HeadlessBenchmark } from '../../tools/HeadlessBenchmark.js';
 import { HeadlessMatch, defaultBaselineStrategy } from '../../tools/HeadlessMatch.js';
 import { isDirectRun } from '../../tools/cli.js';
-import {
-  countBoardDamage,
-  countBoardGuiYi,
-  countUnlightedSides,
-} from '../../src/core/logic/State.js';
+import { countBoardGuiYi, countUnlightedSides } from '../../src/core/logic/State.js';
 import { pathToFileURL } from 'node:url';
 
 const MAX_ROUNDS = 30;
@@ -60,10 +56,10 @@ function syntheticMatchup(strategyA: string, strategyB: string, rate: number): H
     drawRate: 0,
     trueDrawRate: 0,
     guiYuanRate: 1,
+    hpZeroRate: 0,
     avgRounds: 20,
     p1WinRate: 0.5,
     p2WinRate: 0.5,
-    opponentResidualDamage: 0,
   };
 }
 
@@ -221,7 +217,7 @@ describe('Ticket 06 - 声明式矩阵 (strategy × scoreConfig × rule mode)', (
 });
 
 describe('Ticket 06 - 基线复现 (self-distortion alarm)', () => {
-  it('默认参数下复现 90.00% / 18.15 / 52.55%，容差 ≤1.5 个百分点', () => {
+  it('默认参数下复现血量版基线 52.95% / 15.60 / 47.05%，容差 ≤1.5 个百分点', () => {
     const balanced = DEFAULT_STRATEGY_VARIANTS.find((variant) => variant.name === '平衡')!;
     const defaultConfig = DEFAULT_SCORE_CONFIG_VARIANTS.find(
       (variant) => variant.name === 'default',
@@ -237,19 +233,12 @@ describe('Ticket 06 - 基线复现 (self-distortion alarm)', () => {
 
     expect(report.cells).toHaveLength(1);
     const cell = report.cells[0];
-    // 工单 06 采纳进度定价后基线位移：归元率 88.64% → 91.40%、平均大回合 20.20 → 19.27、
-    // 先手胜率 52.02% → 52.20%（2000 局、种子 10000、平衡自对弈）。容差不变。
-    //
-    // burst-plus-two（爆发双级作用 + 满溢则亏 + 门槛放开）落地后基线再次位移：
-    // 归元率 91.40% → 91.05%（−0.35pp）、平均大回合 19.27 → 17.78（−1.49）、
-    // 先手胜率 52.20% → 54.55%（+2.35pp）。
-    // 工单 05 平衡重调（化 30→160）后基线第三次位移：
-    // 归元率 91.05% → 90.00%（−1.05pp）、平均大回合 17.78 → 18.15（+0.37）、
-    // 先手胜率 54.55% → 52.55%（−2.00pp）。每次位移都是规则/计分改动的真实后果，
-    // 不是管道失真；护栏对照与在带/带外结论见 ADR 0017。
-    expect(Math.abs(cell.guiYuanRate - 0.9)).toBeLessThanOrEqual(0.015);
-    expect(Math.abs(cell.avgRounds - 18.148)).toBeLessThanOrEqual(1.5);
-    expect(Math.abs(cell.p1WinRate - 0.5255)).toBeLessThanOrEqual(0.015);
+    // 血量版实测（2026-12-09，2000 局、种子 10000、平衡自对弈、30 回合）：
+    // 归元率 52.95%、平均大回合 15.598、先手胜率 47.05%。这是规则与估值改动的真实后果，
+    // 不是管道失真；500 局正式护栏仍按 GuardrailBand.ts 的独立口径判定。
+    expect(Math.abs(cell.guiYuanRate - 0.5295)).toBeLessThanOrEqual(0.015);
+    expect(Math.abs(cell.avgRounds - 15.598)).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(cell.p1WinRate - 0.4705)).toBeLessThanOrEqual(0.015);
   });
 
   it('矩阵自对弈格与直接调用 HeadlessBenchmark 完全一致 (薄层不引入偏差)', () => {
@@ -277,7 +266,8 @@ describe('Ticket 06 - 基线复现 (self-distortion alarm)', () => {
     expect(cell.avgRounds).toBe(direct.avgRounds);
     expect(cell.p1WinRate).toBe(direct.p1WinRate);
     expect(cell.p2WinRate).toBe(direct.p2WinRate);
-    expect(cell.opponentResidualDamage).toBe(direct.opponentResidualDamage);
+    expect(cell.hpZeroRate).toBe(direct.hpZeroRate);
+    expect(cell.suppressionLevels).toBe(direct.suppressionLevels);
   });
 });
 
@@ -334,7 +324,7 @@ describe('Ticket 06 - 对拼矩阵座次平衡 (seat balancing)', () => {
     );
   });
 
-  it('对拼矩阵的 drawRate 是流局率（= 1 - 归元率），不是平局率', () => {
+  it('对拼矩阵的 drawRate 是兜底回合率，不是真实平局率', () => {
     const report = runHeadToHeadMatrix({
       strategies: DEFAULT_STRATEGY_VARIANTS.slice(0, 3),
       matches: 3,
@@ -343,10 +333,10 @@ describe('Ticket 06 - 对拼矩阵座次平衡 (seat balancing)', () => {
     });
 
     for (const matchup of report.matchups) {
-      expect(matchup.drawRate).toBeCloseTo(1 - matchup.guiYuanRate, 10);
+      expect(matchup.drawRate).toBeCloseTo(1 - matchup.guiYuanRate - matchup.hpZeroRate, 10);
     }
-    // 压制型对局存在回合上限结算，流局率必须非零（旧实现误报为 0）
-    expect(report.matchups.some((matchup) => matchup.drawRate > 0)).toBe(true);
+    // 小样本可能全是归元/血胜；公式必须允许兜底率恰为 0，不能误算成归元的补集。
+    expect(report.matchups.every((matchup) => matchup.drawRate >= 0)).toBe(true);
   });
 
   it('对拼矩阵可指定 board-only 规则模式', () => {
@@ -389,7 +379,7 @@ describe('Ticket 06 - 对拼矩阵座次平衡 (seat balancing)', () => {
 });
 
 describe('Ticket 06 - 报告输出 (paste-able markdown)', () => {
-  it('对照表含归元率、平均大回合、对手残留道损，且流局率与先后手胜率成对出现', () => {
+  it('对照表含归元率、平均大回合、血量归零占比，且流局率与先后手胜率成对出现', () => {
     const report = runExperimentMatrix({
       modes: ['scoring'],
       scoreConfigs: [DEFAULT_SCORE_CONFIG_VARIANTS[0]],
@@ -402,12 +392,12 @@ describe('Ticket 06 - 报告输出 (paste-able markdown)', () => {
 
     expect(markdown).toContain('| 规则模式 | 计分配置 | 策略 | 归元率 |');
     expect(markdown).toContain('平均大回合');
-    expect(markdown).toContain('对手残留道损');
+    expect(markdown).toContain('血量归零占比');
     // 每个数据行都同时携带流局率、先手胜率与后手胜率
     const bodyRows = markdown.split('\n').filter((line) => line.startsWith('| scoring '));
     expect(bodyRows.length).toBe(report.cells.length);
     for (const row of bodyRows) {
-      expect(row).toContain('流局率');
+      expect(row).toContain('兜底回合结算率');
       expect(row).toContain('先手胜率');
       expect(row).toContain('后手胜率');
     }
@@ -617,10 +607,9 @@ describe('共享 CLI 直接执行守卫 (isDirectRun)', () => {
 // Ticket 09 强化：board-only 终局结算剥离计分
 // ---------------------------------------------------------------------------
 describe('Ticket 09 - board-only 终局结算按盘面进度（剥离计分）', () => {
-  /** 盘面进度口径 = Metrics.countActionsToGuiYuan = 未点亮侧数 + 道损数 */
+  /** 盘面进度口径 = Metrics.countActionsToGuiYuan = 未点亮侧数 */
   const boardProgress = (result: ReturnType<HeadlessMatch['run']>, id: 'P1' | 'P2'): number =>
-    countUnlightedSides(result.finalState.players[id].board) +
-    countBoardDamage(result.finalState.players[id].board);
+    countUnlightedSides(result.finalState.players[id].board);
 
   /** 与实现一致的盘面结算：进度少者胜 → 归一节点多者胜 → 全同判 DRAW */
   const expectedBoardWinner = (result: ReturnType<HeadlessMatch['run']>): 'P1' | 'P2' | 'DRAW' => {
@@ -642,7 +631,7 @@ describe('Ticket 09 - board-only 终局结算按盘面进度（剥离计分）',
         maxRounds: 1,
         isBoardSettlement: true,
       });
-      expect(result.endReason).toBe('MAX_ROUNDS');
+      expect(result.endReason).toBe('ROUND_LIMIT');
       maxRoundsGames++;
       expect(result.winner).toBe(expectedBoardWinner(result));
     }
