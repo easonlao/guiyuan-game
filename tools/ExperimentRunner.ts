@@ -43,6 +43,7 @@ import {
 import type { DecisionStrategy, StrategyWeights } from '@guiyuan/game/core/ai/types.js';
 import { POINTS_CONFIG, type PointsConfig } from '@guiyuan/game/core/logic/ScoreCalculator.js';
 import type { RuleSwitches } from '@guiyuan/game/core/logic/ActionCandidates.js';
+import { ROUND_LIMIT } from '@guiyuan/game/core/types/domain.js';
 
 // ---------------------------------------------------------------------------
 // 声明式矩阵输入
@@ -110,7 +111,6 @@ export const SUPPRESS_BOOST_POINTS_CONFIG: PointsConfig = {
   ...POINTS_CONFIG,
   STATE_CHANGE: {
     ...POINTS_CONFIG.STATE_CHANGE,
-    CAUSE_DMG: { yang: 450, yin: 375 },
     BREAK_LIGHT: { yang: 300, yin: 225 },
     WEAKEN: 300,
   },
@@ -126,7 +126,6 @@ export const ATTACK_ZERO_POINTS_CONFIG: PointsConfig = {
   },
   STATE_CHANGE: {
     ...POINTS_CONFIG.STATE_CHANGE,
-    CAUSE_DMG: { yang: 0, yin: 0 },
     BREAK_LIGHT: { yang: 0, yin: 0 },
     WEAKEN: 0,
   },
@@ -154,7 +153,7 @@ export const DEFAULT_STRATEGY_VARIANTS: readonly StrategyVariant[] = [
 
 export const DEFAULT_MATCHES_PER_CELL = 2000;
 export const DEFAULT_BASE_SEED = 10000;
-export const DEFAULT_MAX_ROUNDS = 30;
+export const DEFAULT_MAX_ROUNDS = ROUND_LIMIT;
 
 /**
  * 无头实验的公共运行配置：样本量、种子基数、回合上限。
@@ -189,7 +188,7 @@ export interface ExperimentCell {
   readonly avgRounds: number;
   readonly p1WinRate: number;
   readonly p2WinRate: number;
-  readonly opponentResidualDamage: number;
+  readonly hpZeroRate: number;
   readonly suppressionLevels: number;
   readonly constructionLevels: number;
 }
@@ -238,7 +237,7 @@ function runCell(
     avgRounds: metrics.avgRounds,
     p1WinRate: metrics.p1WinRate,
     p2WinRate: metrics.p2WinRate,
-    opponentResidualDamage: metrics.opponentResidualDamage,
+    hpZeroRate: metrics.hpZeroRate,
     suppressionLevels: metrics.suppressionLevels,
     constructionLevels: metrics.constructionLevels,
   };
@@ -307,7 +306,7 @@ export interface HeadToHeadMatchup {
   readonly p1WinRate: number;
   /** 后手 (P2) 胜率，两个座次合并 */
   readonly p2WinRate: number;
-  readonly opponentResidualDamage: number;
+  readonly hpZeroRate: number;
 }
 
 export interface HeadToHeadReport {
@@ -343,7 +342,7 @@ interface SeatRun {
   readonly drawRate: number;
   readonly guiYuanCount: number;
   readonly avgRounds: number;
-  readonly opponentResidualDamage: number;
+  readonly hpZeroRate: number;
 }
 
 function runSeat(
@@ -375,7 +374,7 @@ function runSeat(
     drawRate: metrics.drawRate,
     guiYuanCount: metrics.guiYuanCount,
     avgRounds: metrics.avgRounds,
-    opponentResidualDamage: metrics.opponentResidualDamage,
+    hpZeroRate: metrics.hpZeroRate,
   };
 }
 
@@ -430,9 +429,8 @@ export function runHeadToHeadMatrix(options: HeadToHeadMatrixOptions = {}): Head
       const weightedAvgRounds = safe(
         aAsP1.avgRounds * aAsP1.totalMatches + bAsP1.avgRounds * bAsP1.totalMatches,
       );
-      const opponentResidualDamage = safe(
-        aAsP1.opponentResidualDamage * aAsP1.totalMatches +
-          bAsP1.opponentResidualDamage * bAsP1.totalMatches,
+      const hpZeroRate = safe(
+        aAsP1.hpZeroRate * aAsP1.totalMatches + bAsP1.hpZeroRate * bAsP1.totalMatches,
       );
       // 流局率（回合上限结算率）按座次样本量加权；口径同 Metrics.ts 的 drawRate。
       const drawRate = safe(
@@ -448,7 +446,7 @@ export function runHeadToHeadMatrix(options: HeadToHeadMatrixOptions = {}): Head
         avgRounds: weightedAvgRounds,
         p1WinRate: safe(aAsP1.p1Wins + bAsP1.p1Wins),
         p2WinRate: safe(aAsP1.p2Wins + bAsP1.p2Wins),
-        opponentResidualDamage,
+        hpZeroRate,
       };
 
       matchups.push({
@@ -552,7 +550,7 @@ export function formatExperimentReport(report: ExperimentReport): string {
   lines.push('- 座次平衡口径: 对拼矩阵中 A 对 B 胜率 = (A 胜场 + 0.5 × 流局) / 两座次总局数');
   lines.push('');
   lines.push(
-    '| 规则模式 | 计分配置 | 策略 | 归元率 | 平均大回合 | 对手残留道损 | 压制度量 | 流局率 / 先后手胜率 |',
+    '| 规则模式 | 计分配置 | 策略 | 归元率 | 平均大回合 | 血量归零占比 | 压制度量 | 流局率 / 先后手胜率 |',
   );
   lines.push('| --- | --- | --- | ---: | ---: | ---: | ---: | --- |');
   for (const cell of report.cells) {
@@ -565,9 +563,9 @@ export function formatExperimentReport(report: ExperimentReport): string {
     lines.push(
       `| ${cell.mode} | ${cell.scoreConfigName} | ${cell.strategyName} | ${formatPercent(
         cell.guiYuanRate,
-      )} | ${cell.avgRounds.toFixed(2)} | ${cell.opponentResidualDamage.toFixed(
+      )} | ${cell.avgRounds.toFixed(2)} | ${formatPercent(cell.hpZeroRate)} | ${cell.suppressionLevels.toFixed(
         2,
-      )} | ${cell.suppressionLevels.toFixed(2)} | ${drawPaired} |`,
+      )} | ${drawPaired} |`,
     );
   }
   return lines.join('\n');
@@ -702,7 +700,7 @@ export function formatHeadToHeadReport(report: HeadToHeadReport): string {
   lines.push('### 逐对明细');
   lines.push('');
   lines.push(
-    '| A | B | 两座次样本 | 座次平衡胜率 | A执先手胜率 | A执后手胜率 | B执先手胜率 | B执后手胜率 | 归元率 | 平均大回合 | 对手残留道损 | 流局率 / 先后手胜率 |',
+    '| A | B | 两座次样本 | 座次平衡胜率 | A执先手胜率 | A执后手胜率 | B执先手胜率 | B执后手胜率 | 归元率 | 平均大回合 | 血量归零占比 | 流局率 / 先后手胜率 |',
   );
   lines.push('| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |');
   for (const matchup of report.matchups) {
@@ -720,7 +718,7 @@ export function formatHeadToHeadReport(report: HeadToHeadReport): string {
         matchup.bWinRateAsP2,
       )} | ${formatPercent(matchup.guiYuanRate)} | ${matchup.avgRounds.toFixed(
         2,
-      )} | ${matchup.opponentResidualDamage.toFixed(2)} | ${drawPaired} |`,
+      )} | ${formatPercent(matchup.hpZeroRate)} | ${drawPaired} |`,
     );
   }
   lines.push('');

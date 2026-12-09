@@ -38,6 +38,8 @@ import {
   GUARDRAIL_GUIYUAN_MAX,
   GUARDRAIL_P1_WIN_MIN,
   GUARDRAIL_P1_WIN_MAX,
+  GUARDRAIL_AVG_ROUNDS_MIN,
+  GUARDRAIL_AVG_ROUNDS_MAX,
   GUARDRAIL_HEAP_MAX_MB,
   checkGuardrailBand,
 } from './GuardrailBand.js';
@@ -196,13 +198,17 @@ export const WEAKEN_ZERO_POINTS_CONFIG: PointsConfig = {
   STATE_CHANGE: { ...SEARCH_BASELINE_POINTS_CONFIG.STATE_CHANGE, WEAKEN: 0 },
 };
 
-/** 候选 D：结构化下调（`WEAKEN → 0` + `CAUSE_DMG → 120/100`）。 */
+/**
+ * 候选 D：结构化下调（`WEAKEN → 0` + `BREAK_LIGHT → 120/100`）。
+ * 血量版下「造成道损」计分项已随道损档位取消，原 `CAUSE_DMG` 的位置由削护体（`BREAK_LIGHT`）顶替，
+ * 候选 D 仍是「相对搜索基线同时调两个攻击旋钮」。
+ */
 export const STRUCTURED_REDUCTION_POINTS_CONFIG: PointsConfig = {
   ...SEARCH_BASELINE_POINTS_CONFIG,
   STATE_CHANGE: {
     ...SEARCH_BASELINE_POINTS_CONFIG.STATE_CHANGE,
     WEAKEN: 0,
-    CAUSE_DMG: { yang: 120, yin: 100 },
+    BREAK_LIGHT: { yang: 120, yin: 100 },
   },
 };
 
@@ -219,7 +225,7 @@ export const CANDIDATE_B: CandidateSpec = {
 /** 候选 D：结构化下调。 */
 export const CANDIDATE_D: CandidateSpec = {
   name: 'structured-reduction',
-  description: '结构化下调：WEAKEN → 0 + CAUSE_DMG → 120/100（搜索基线 + 只改这两项）',
+  description: '结构化下调：WEAKEN → 0 + BREAK_LIGHT → 120/100（搜索基线 + 只改这两项）',
   pointsConfig: STRUCTURED_REDUCTION_POINTS_CONFIG,
   settlementMode: 'scoring',
 };
@@ -369,7 +375,8 @@ export interface GuardrailResult {
   readonly guiYuanRate: number;
   readonly p1WinRate: number;
   readonly p2WinRate: number;
-  /** 流局率（回合上限结算率）；始终与 p1/p2 成对报告（陷阱 C）。 */
+  readonly avgRounds: number;
+  /** 兜底回合结算率；始终与 p1/p2 成对报告（陷阱 C）。 */
   readonly drawRate: number;
   readonly heapUsedDeltaMB: number;
   readonly checks: readonly GuardrailCheck[];
@@ -521,6 +528,7 @@ function runGuardrails(
   const violations = checkGuardrailBand({
     guiYuanRate: metrics.guiYuanRate,
     p1WinRate: metrics.p1WinRate,
+    avgRounds: metrics.avgRounds,
     heapUsedDeltaMB: metrics.heapUsedDeltaMB,
   });
   const violated = (bound: string): boolean => violations.some((v) => v.bound === bound);
@@ -541,6 +549,14 @@ function runGuardrails(
     max: GUARDRAIL_P1_WIN_MAX,
     passed: !violated('p1WinRate.min') && !violated('p1WinRate.max'),
   };
+  const roundsCheck: GuardrailCheck = {
+    key: 'avgRounds',
+    label: '平均回合数',
+    actual: metrics.avgRounds,
+    min: GUARDRAIL_AVG_ROUNDS_MIN,
+    max: GUARDRAIL_AVG_ROUNDS_MAX,
+    passed: !violated('avgRounds.min') && !violated('avgRounds.max'),
+  };
   const heapCheck: GuardrailCheck = {
     key: 'heapUsedDeltaMB',
     label: '堆内存增量 (MB)',
@@ -548,7 +564,7 @@ function runGuardrails(
     max: GUARDRAIL_HEAP_MAX_MB,
     passed: !violated('heapUsedDeltaMB.max'),
   };
-  const checks = [guiYuanCheck, p1Check, heapCheck];
+  const checks = [guiYuanCheck, p1Check, roundsCheck, heapCheck];
 
   return {
     passed: checks.every((check) => check.passed),
@@ -558,6 +574,7 @@ function runGuardrails(
     guiYuanRate: metrics.guiYuanRate,
     p1WinRate: metrics.p1WinRate,
     p2WinRate: metrics.p2WinRate,
+    avgRounds: metrics.avgRounds,
     drawRate: metrics.drawRate,
     heapUsedDeltaMB: metrics.heapUsedDeltaMB,
     checks,

@@ -32,7 +32,6 @@ export const POLARITY_NAMES: Readonly<Record<Polarity, string>> = {
 };
 
 export const LEVEL_CHARS: Readonly<Record<NodeLevel, string>> = {
-  [-1]: '损',
   [0]: '空',
   [1]: '明',
   [2]: '亢',
@@ -63,9 +62,6 @@ export class TerminalBoardViewer {
     if (isNodeGuiYi(node)) {
       return '⭐ 归一';
     }
-    if (node.yin === -1 && node.yang === -1) {
-      return '⚠️ 道损';
-    }
     return '-';
   }
 
@@ -79,12 +75,10 @@ export class TerminalBoardViewer {
     lines.push('============================================================');
     if (state.isGameOver) {
       lines.push(
-        ` [对局结束] 胜者: ${state.winner ?? '平局'} | 原因: ${state.endReason ?? '无'} (回合: ${state.round}/${state.maxRounds})`,
+        ` [对局结束] 胜者: ${state.winner ?? '平局'} | 原因: ${state.endReason ?? '无'} (回合: ${state.round})`,
       );
     } else {
-      lines.push(
-        ` 归元弈棋盘 [回合: ${state.round}/${state.maxRounds}] [当前行动: ${state.currentPlayer}]`,
-      );
+      lines.push(` 归元弈棋盘 [回合: ${state.round}] [当前行动: ${state.currentPlayer}]`);
     }
     lines.push('============================================================');
 
@@ -101,7 +95,7 @@ export class TerminalBoardViewer {
         }
       }
 
-      lines.push(`--- [${pid}] 得分: ${player.score} | 归一进度: ${guiYiCount}/5 ---`);
+      lines.push(`--- [${pid}] 血量: ${player.hp} | 归一进度: ${guiYiCount}/5 ---`);
       lines.push('  五行   阴     阳    状态');
 
       for (const el of elements) {
@@ -208,9 +202,8 @@ export class TerminalBoardViewer {
 
     const unsubActionDone = eventBus.on('action:executed', (data) => {
       const extra = data.extraTurn ? ', 获得连动' : '';
-      record(
-        `[动作结算] 玩家 ${data.player} 执行 [${data.actionType}] 完成 (得分: +${data.scoreDelta}${extra})`,
-      );
+      const damage = data.damageDealt > 0 ? `, 打掉 ${data.damageDealt} 血` : '';
+      record(`[动作结算] 玩家 ${data.player} 执行 [${data.actionType}] 完成${damage}${extra}`);
     });
 
     const unsubBurstExtra = eventBus.on('burst:extra_turn', (data) => {

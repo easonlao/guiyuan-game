@@ -17,7 +17,7 @@ export const DEFAULT_STRATEGY_WEIGHTS: StrategyWeights = {
   guiyuanProgress: 35,
   breakOpponentGuiYi: 80,
   /** 每打中对手 1 点血的价值（高于一次点亮，使 AI 既会进攻也会补防）。 */
-  hpDamage: 150,
+  hpDamage: 750,
   suppressNode: 30,
   burstExtraTurn: 70,
   scoreDeltaWeight: 1,

@@ -102,10 +102,10 @@ function buildValueFunction(options: ActionValueCensusOptions): ValueFunction {
     rules: options.rules,
     epsilon,
     description: {
-      name: 'ActionEvaluator.evaluate（动作价值 = 盘面启发式 + 规则得分）',
+      name: 'ActionEvaluator.evaluate（动作价值 = 盘面启发式 + 打进血量 + 规则估值分）',
       description:
-        '动作价值 = repairScore + unityScore + suppressionScore + burstScore + scoreDeltaPoints + biasScore；' +
-        '其中 scoreDeltaPoints 是规则计分分量，其余为盘面分量。价值是动作层度量，与胜率无关。',
+        '动作价值 = hpScore + unityScore + suppressionScore + burstScore + scoreDeltaPoints + biasScore；' +
+        '其中 scoreDeltaPoints 是规则估值分分量，hpScore 是打进血量分量，其余为盘面分量。价值是动作层度量，与胜率无关。',
       inputs: [
         'GameState',
         'TianGanInfo',
@@ -134,9 +134,9 @@ export interface ActionValue {
   readonly value: number;
   /** 盘面分量 = 价值 - 规则得分分量 */
   readonly boardScore: number;
-  /** 规则计分分量（scoreDelta × scoreDeltaWeight；board-only 时为 0） */
+  /** 规则估值分分量（scoreDelta × scoreDeltaWeight；board-only 时为 0） */
   readonly scoreDeltaPoints: number;
-  readonly repairScore: number;
+  readonly hpScore: number;
   readonly unityScore: number;
   readonly suppressionScore: number;
   readonly burstScore: number;
@@ -223,12 +223,13 @@ const ALL_BLESSED: BoardOverrides = {
   [WuXing.WATER]: { yin: 2, yang: 2 },
 };
 
-const ALL_DAMAGED: BoardOverrides = {
-  [WuXing.WOOD]: { yin: -1, yang: -1 },
-  [WuXing.FIRE]: { yin: -1, yang: -1 },
-  [WuXing.EARTH]: { yin: -1, yang: -1 },
-  [WuXing.METAL]: { yin: -1, yang: -1 },
-  [WuXing.WATER]: { yin: -1, yang: -1 },
+/** 对手 10 侧全部虚空 (0,0)：血量版下「破」已无合法目标的极端情形。 */
+const ALL_VOID: BoardOverrides = {
+  [WuXing.WOOD]: { yin: 0, yang: 0 },
+  [WuXing.FIRE]: { yin: 0, yang: 0 },
+  [WuXing.EARTH]: { yin: 0, yang: 0 },
+  [WuXing.METAL]: { yin: 0, yang: 0 },
+  [WuXing.WATER]: { yin: 0, yang: 0 },
 };
 
 /**
@@ -273,15 +274,15 @@ export const CENSUS_STEP_CONDITIONS: readonly CensusStepCondition[] = [
     description: '对手 10 侧全部加持 (2)，任何【破】的目标侧都是加持',
   },
   {
-    key: 'opponent-all-damaged',
-    condition: '对手全道损',
-    description: '对手 10 侧全部道损 (-1)，【破】/【强破】已无合法目标',
+    key: 'opponent-all-void',
+    condition: '对手全空',
+    description: '对手 10 侧全部虚空 (0)，【破】已无合法目标（【强破】仍可发动但两下落空）',
   },
 ];
 
 function opponentOverridesFor(phase: CensusPhase, stepConditionKey: string): BoardOverrides {
   if (stepConditionKey === 'target-blessed') return ALL_BLESSED;
-  if (stepConditionKey === 'opponent-all-damaged') return ALL_DAMAGED;
+  if (stepConditionKey === 'opponent-all-void') return ALL_VOID;
   return phase.own;
 }
 
@@ -352,7 +353,7 @@ function evaluateWith(
       value,
       boardScore: value - score.breakdown.scoreDeltaPoints,
       scoreDeltaPoints: score.breakdown.scoreDeltaPoints,
-      repairScore: score.breakdown.repairScore,
+      hpScore: score.breakdown.hpScore,
       unityScore: score.breakdown.unityScore,
       suppressionScore: score.breakdown.suppressionScore,
       burstScore: score.breakdown.burstScore,

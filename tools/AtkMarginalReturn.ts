@@ -65,8 +65,12 @@ export interface AtkStep {
 /** 连续【破】序列的测量结果 */
 export interface AtkSequence {
   readonly steps: readonly AtkStep[];
-  /** 全盘封顶：对手 10 侧全部处于道损 (-1)，已无合法【破】目标 */
+  /** 全盘封顶：对手 10 侧全部虚空 (0,0)，已无合法【破】目标 */
   readonly isCapped: boolean;
+  /** 对手血量归零：对局已结束，序列提前停止 */
+  readonly isGameOver: boolean;
+  /** 本序列合计打掉对手的血量 */
+  readonly damageDealt: number;
   readonly initialActionsToGuiYuan: number;
   readonly finalActionsToGuiYuan: number;
   readonly totalGain: number;
@@ -106,8 +110,8 @@ function hasAnyAtkTarget(board: BoardState): boolean {
 
 /**
  * 在受控对手盘面上连续执行【破】，直到全盘封顶。
- * 源五行按 `ATTACK_SOURCE_ORDER` 轮转；每次命中遵循游戏自身的阴干优先目标选择
- * （`getMinusTargetPolarity`：阴侧未道损先打阴侧，否则打阳侧）。
+ * 源五行按 `ATTACK_SOURCE_ORDER` 轮转；每次命中遵循游戏自身的阴挡刀目标选择
+ * （`getMinusTargetPolarity`：阴侧未空先打阴侧，否则打中掉血）。
  */
 export function measureAtkSequence(opponentOverrides: BoardOverrides): AtkSequence {
   let state = gameStateWith({ P1: {}, P2: opponentOverrides, currentPlayer: 'P1' });
@@ -117,11 +121,13 @@ export function measureAtkSequence(opponentOverrides: BoardOverrides): AtkSequen
 
   const initialActionsToGuiYuan = countActionsToGuiYuan(state.players.P2.board);
 
-  // 每次合法命中至少使某一侧等级下降 1（下界 -1），故合法命中次数有限；
-  // cursor 上限只是防止实现缺陷导致死循环。
+  // 每次命中要么使某一侧阴侧等级下降 1，要么打中掉 1 血（对手血量有限），
+  // 故合法命中次数有限；cursor 上限只是防止实现缺陷导致死循环。
   const maxIterations = ATTACK_SOURCE_ORDER.length * 10 * 3;
   let cursor = 0;
-  while (cursor < maxIterations && hasAnyAtkTarget(state.players.P2.board)) {
+  let damageDealt = 0;
+  let isGameOver = false;
+  while (cursor < maxIterations && !state.isGameOver && hasAnyAtkTarget(state.players.P2.board)) {
     const source = ATTACK_SOURCE_ORDER[cursor % ATTACK_SOURCE_ORDER.length];
     cursor++;
 
@@ -142,6 +148,8 @@ export function measureAtkSequence(opponentOverrides: BoardOverrides): AtkSequen
     const after = result.nextState.players.P2.board;
     const gain = atkTempoGain(before, after);
     cumulativeGain += gain;
+    damageDealt += result.damageDealt;
+    isGameOver = result.nextState.isGameOver;
 
     steps.push({
       index: steps.length + 1,
@@ -160,7 +168,9 @@ export function measureAtkSequence(opponentOverrides: BoardOverrides): AtkSequen
 
   return {
     steps,
-    isCapped: !hasAnyAtkTarget(state.players.P2.board),
+    isCapped: !isGameOver && !hasAnyAtkTarget(state.players.P2.board),
+    isGameOver,
+    damageDealt,
     initialActionsToGuiYuan,
     finalActionsToGuiYuan: countActionsToGuiYuan(state.players.P2.board),
     totalGain: cumulativeGain,
@@ -168,11 +178,11 @@ export function measureAtkSequence(opponentOverrides: BoardOverrides): AtkSequen
 }
 
 /**
- * 构造「只有木节点可被攻击、其余 4 节点全道损」的盘面，
+ * 构造「只有木节点可被攻击、其余 4 节点全空」的盘面，
  * 用于隔离单一节点的逐次【破】曲线。
  */
 function singleAttackableNodeBoard(startLevel: NodeLevel): BoardOverrides {
-  const dead: NodeLevelOverride = { yin: -1, yang: -1 };
+  const dead: NodeLevelOverride = { yin: 0, yang: 0 };
   return {
     [WuXing.WOOD]: { yin: startLevel, yang: startLevel },
     [WuXing.FIRE]: dead,
@@ -182,9 +192,9 @@ function singleAttackableNodeBoard(startLevel: NodeLevel): BoardOverrides {
   };
 }
 
-/** 逐起始等级测量单一节点的【破】边际收益曲线（0 / 1 / 2 / 已道损 -1） */
+/** 逐起始等级测量单一节点的【破】边际收益曲线（0 / 1 / 2） */
 export function measureSideCurves(): AtkSideCurve[] {
-  const startLevels: readonly NodeLevel[] = [0, 1, 2, -1];
+  const startLevels: readonly NodeLevel[] = [0, 1, 2];
   return startLevels.map((startLevel) => {
     const sequence = measureAtkSequence(singleAttackableNodeBoard(startLevel));
     return {
@@ -201,7 +211,7 @@ export function measureSideCurves(): AtkSideCurve[] {
  * 三个阶段代表盘面：
  * - 低位态期：对手 10 侧全虚空（开局，尚未建设）；
  * - 中盘：对手 2 节点归一 + 1 侧加持 + 其余虚空；
- * - 残局：对手 9 侧点亮 + 1 侧道损（听牌临界态且最后一侧已道损）。
+ * - 残局：对手 9 侧点亮 + 水节点阳侧虚空（听牌临界态）。
  */
 export const ATK_PHASES: readonly {
   readonly key: string;
@@ -228,13 +238,13 @@ export const ATK_PHASES: readonly {
   {
     key: 'endgame',
     phase: '残局',
-    description: '对手 9 侧点亮 + 水节点阳侧道损 (1,-1)（听牌临界态且最后一侧已道损）',
+    description: '对手 9 侧点亮 + 水节点阳侧虚空 (1,0)（听牌临界态）',
     overrides: {
       [WuXing.WOOD]: { yin: 1, yang: 1 },
       [WuXing.FIRE]: { yin: 1, yang: 1 },
       [WuXing.EARTH]: { yin: 1, yang: 1 },
       [WuXing.METAL]: { yin: 1, yang: 1 },
-      [WuXing.WATER]: { yin: 1, yang: -1 },
+      [WuXing.WATER]: { yin: 1, yang: 0 },
     },
   },
 ];
@@ -263,7 +273,6 @@ function formatBoard(board: BoardState): string {
 }
 
 function formatLevel(level: NodeLevel): string {
-  if (level === -1) return '道损 -1';
   if (level === 0) return '虚空 0';
   if (level === 1) return '点亮 1';
   return '加持 2';
@@ -279,6 +288,10 @@ export function formatAtkMarginalReturnReport(report: AtkMarginalReturnReport): 
 
   lines.push('## 【破】盘面边际收益诊断（剥离计分）');
   lines.push('');
+  lines.push('> **血量版说明**：本诊断的盘面口径只覆盖「削护体让对手离归元更远」这一部分；');
+  lines.push('> 【破】打中掉血的价值不在本口径内。对手全空的盘面已无合法【破】目标，');
+  lines.push('> 连续命中在对手血量归零时停止。工具是否按血量版重新设计，见遗留问题。');
+  lines.push('');
   lines.push('### 口径');
   lines.push('');
   lines.push(
@@ -289,7 +302,7 @@ export function formatAtkMarginalReturnReport(report: AtkMarginalReturnReport): 
     '即一次【破】使对手「还差几次行动到五行归元」增加的次数。它只读盘面等级，与计分无关：',
   );
   lines.push(
-    '虚空 0→道损 -1 记 +1；点亮 1→虚空 0 记 +1；加持 2→点亮 1 记 0；已道损 -1 记 0（封顶）。',
+    '血量版下【破】落在对手节点的阴侧（护体）：阴侧 1→0 记 +1；阴侧 2→1 记 0；阴侧已空时打中掉 1 血、盘面不变，记 0（掉血的价值不在本口径内）。',
   );
   lines.push('');
   lines.push('### 逐侧基础曲线（单节点阴阳同起始等级，隔离目标顺序）');
@@ -314,7 +327,7 @@ export function formatAtkMarginalReturnReport(report: AtkMarginalReturnReport): 
     const seq = lowState.sequence;
     lines.push(
       `初始 \`actionsToGuiYuan\` = ${seq.initialActionsToGuiYuan}；合法命中 ${seq.steps.length} 次；` +
-        `封顶后 \`actionsToGuiYuan\` = ${seq.finalActionsToGuiYuan}；合计收益 ${seq.totalGain}。`,
+        `合计打掉 ${seq.damageDealt} 血；结束还差 \`actionsToGuiYuan\` = ${seq.finalActionsToGuiYuan}；合计收益 ${seq.totalGain}。`,
     );
     lines.push('');
     lines.push('| 第N次 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11+ |');
@@ -323,7 +336,8 @@ export function formatAtkMarginalReturnReport(report: AtkMarginalReturnReport): 
     );
     const gains = seq.steps.map((step) => step.gain);
     const first10 = Array.from({ length: 10 }, (_, i) => gains[i] ?? '—');
-    lines.push(`| 边际收益 | ${first10.join(' | ')} | ${seq.isCapped ? '0（封顶）' : '—'} |`);
+    const tail = seq.isCapped ? '0（封顶）' : seq.isGameOver ? '—（血量归零）' : '—';
+    lines.push(`| 边际收益 | ${first10.join(' | ')} | ${tail} |`);
   }
   lines.push('');
   lines.push('### 收益随阶段');
@@ -365,7 +379,13 @@ export function formatAtkMarginalReturnReport(report: AtkMarginalReturnReport): 
     if (phase.sequence.isCapped) {
       lines.push('');
       lines.push(
-        `> 第 ${phase.sequence.steps.length + 1} 次起封顶：对手 10 侧全部道损，已无合法【破】目标，边际收益 0。`,
+        `> 第 ${phase.sequence.steps.length + 1} 次起封顶：对手 10 侧全部虚空，已无合法【破】目标，边际收益 0。`,
+      );
+    }
+    if (phase.sequence.isGameOver) {
+      lines.push('');
+      lines.push(
+        `> 第 ${phase.sequence.steps.length} 次后对手血量归零（合计掉 ${phase.sequence.damageDealt} 血），对局结束，序列停止。`,
       );
     }
     lines.push('');
