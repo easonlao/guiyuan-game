@@ -6,9 +6,9 @@ import { createEmptyBoard, createInitialGameState } from '../../src/core/logic/S
 describe('盘面 fixture 构造器 (Board Fixture)', () => {
   describe('boardWith: 在空盘面之上覆盖指定节点阴阳等级', () => {
     it('只覆盖列出的侧，其余侧与节点保持虚空 (0,0)', () => {
-      const board = boardWith({ [WuXing.WOOD]: { yin: -1 } });
+      const board = boardWith({ [WuXing.WOOD]: { yin: 2 } });
 
-      expect(board[WuXing.WOOD]).toEqual({ yin: -1, yang: 0 });
+      expect(board[WuXing.WOOD]).toEqual({ yin: 2, yang: 0 });
       expect(board[WuXing.FIRE]).toEqual({ yin: 0, yang: 0 });
       expect(board[WuXing.WATER]).toEqual({ yin: 0, yang: 0 });
     });
@@ -16,11 +16,11 @@ describe('盘面 fixture 构造器 (Board Fixture)', () => {
     it('可同时覆盖阴阳两侧与多个节点', () => {
       const board = boardWith({
         [WuXing.WOOD]: { yin: 1, yang: 1 },
-        [WuXing.WATER]: { yin: 0, yang: -1 },
+        [WuXing.WATER]: { yin: 0, yang: 2 },
       });
 
       expect(board[WuXing.WOOD]).toEqual({ yin: 1, yang: 1 });
-      expect(board[WuXing.WATER]).toEqual({ yin: 0, yang: -1 });
+      expect(board[WuXing.WATER]).toEqual({ yin: 0, yang: 2 });
       expect(board[WuXing.METAL]).toEqual({ yin: 0, yang: 0 });
     });
 
@@ -31,13 +31,14 @@ describe('盘面 fixture 构造器 (Board Fixture)', () => {
 
   describe('gameStateWith: 在初始总状态之上构造完整 GameState', () => {
     it('覆盖 P1 盘面，P2 与其余字段保持初始', () => {
-      const state = gameStateWith({ P1: { [WuXing.WOOD]: { yin: -1 } } });
+      const state = gameStateWith({ P1: { [WuXing.WOOD]: { yin: 1 } } });
 
-      expect(state.players.P1.board[WuXing.WOOD]).toEqual({ yin: -1, yang: 0 });
+      expect(state.players.P1.board[WuXing.WOOD]).toEqual({ yin: 1, yang: 0 });
       expect(state.players.P2.board).toEqual(createEmptyBoard());
       expect(state.round).toBe(1);
       expect(state.currentPlayer).toBe('P1');
-      expect(state.maxRounds).toBe(30);
+      // 兜底回合为 80（血量版平时无回合上限）
+      expect(state.maxRounds).toBe(80);
       expect(state.isGameOver).toBe(false);
       expect(state.winner).toBeNull();
       expect(state.endReason).toBeNull();
@@ -65,11 +66,14 @@ describe('盘面 fixture 构造器 (Board Fixture)', () => {
       expect(state.endReason).toBe('GUI_YUAN');
     });
 
-    it('覆盖双方分数', () => {
-      const state = gameStateWith({ score: { P1: 200, P2: 100 } });
+    it('覆盖双方血量；未提供时保持初值（先手 6、后手 7）', () => {
+      const state = gameStateWith({ hp: { P1: 2, P2: 5 } });
+      expect(state.players.P1.hp).toBe(2);
+      expect(state.players.P2.hp).toBe(5);
 
-      expect(state.players.P1.score).toBe(200);
-      expect(state.players.P2.score).toBe(100);
+      const untouched = gameStateWith();
+      expect(untouched.players.P1.hp).toBe(6);
+      expect(untouched.players.P2.hp).toBe(7);
     });
 
     it('不修改初始总状态的返回对象', () => {
