@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHARACTER_ATLAS_FRAMES,
+  drawAnimatedCharacterSprite,
   drawCharacterSprite,
+  HD_ANIM_TIMINGS,
+  P1_HD_ATLAS_SIZE,
+  P2_HD_ATLAS_SIZE,
+  resolveHdAnimRow,
 } from '../../src/minigame/character-sprite.js';
 import { CharacterActionState } from '../../src/minigame/types.js';
 import { CharacterView } from '../../src/minigame/views/character-view.js';
+import { ActionType } from '../../src/core/types/domain.js';
 import { RecordingContext } from './helpers/recording-context.js';
 
 const image = {} as CanvasImageSource;
@@ -133,12 +139,12 @@ describe('Character sprite atlas', () => {
     }
   });
 
-  it('renders procedural fallback before loading, switches to both sprites and restores fallback after failure', () => {
+  it('skips drawing character before loading (no pixel fallback flash), switches to both sprites and stays clean after clearing', () => {
     const view = new CharacterView({ width: 390, safeTop: 24 });
     const before = new RecordingContext();
     view.render(before.asContext());
     expect(before.images).toHaveLength(0);
-    expect(before.calls).toContain('quadraticCurveTo');
+    expect(before.calls).not.toContain('quadraticCurveTo');
     view.setSpriteAtlas(atlas);
     view.setExpression('P1', 'attack', 0);
     view.setExpression('P2', 'hurt', 0);
@@ -153,7 +159,7 @@ describe('Character sprite atlas', () => {
     const failed = new RecordingContext();
     view.render(failed.asContext());
     expect(failed.images).toHaveLength(0);
-    expect(failed.calls).toContain('quadraticCurveTo');
+    expect(failed.calls).not.toContain('quadraticCurveTo');
   });
 
   it('keeps the fallback when dimensions are not usable', () => {
@@ -162,5 +168,99 @@ describe('Character sprite atlas', () => {
     const ctx = new RecordingContext();
     view.render(ctx.asContext());
     expect(ctx.images).toHaveLength(0);
+  });
+});
+
+describe('Dual 5x6 HD animated atlases', () => {
+  it('maps burst state to row 4 and draws the exact cell frame', () => {
+    expect(resolveHdAnimRow('burst')).toBe('burst');
+    expect(resolveHdAnimRow('celebrate')).toBe('idle');
+    expect(HD_ANIM_TIMINGS.P1.burst.row).toBe(4);
+    expect(HD_ANIM_TIMINGS.P2.burst.row).toBe(4);
+
+    const ctx = new RecordingContext();
+    const hdAtlas = {
+      image,
+      width: P1_HD_ATLAS_SIZE.width,
+      height: P1_HD_ATLAS_SIZE.height,
+      cellWidth: P1_HD_ATLAS_SIZE.cellWidth,
+      cellHeight: P1_HD_ATLAS_SIZE.cellHeight,
+    };
+    drawAnimatedCharacterSprite(ctx.asContext(), hdAtlas, 'P1', 'burst', 5, 0, 10, 54, 88, 112);
+    const drawn = ctx.images[0];
+    expect(drawn.sx).toBe(5 * P1_HD_ATLAS_SIZE.cellWidth);
+    expect(drawn.sy).toBe(4 * P1_HD_ATLAS_SIZE.cellHeight);
+    expect(drawn.sw).toBe(P1_HD_ATLAS_SIZE.cellWidth);
+    expect(drawn.sh).toBe(P1_HD_ATLAS_SIZE.cellHeight);
+  });
+
+  it('advances HD frames in CharacterView and falls back cleanly when cleared', () => {
+    const view = new CharacterView({ width: 390, safeTop: 24 });
+    view.setHdAtlas('P2', {
+      image,
+      width: P2_HD_ATLAS_SIZE.width,
+      height: P2_HD_ATLAS_SIZE.height,
+      cellWidth: P2_HD_ATLAS_SIZE.cellWidth,
+      cellHeight: P2_HD_ATLAS_SIZE.cellHeight,
+    });
+    view.setExpression('P2', 'burst', 1.0);
+    view.updateTimers(0.08);
+    const ctx = new RecordingContext();
+    view.render(ctx.asContext());
+    expect(ctx.images).toHaveLength(1);
+    expect(ctx.images[0].sx).toBe(P2_HD_ATLAS_SIZE.cellWidth);
+    expect(ctx.images[0].sy).toBe(4 * P2_HD_ATLAS_SIZE.cellHeight);
+  });
+
+  it('does not truncate HD cast/attack/burst/hurt early on short flight/recoverAt and advances all 5 P2 rows smoothly', () => {
+    const view = new CharacterView({ width: 390, safeTop: 24 });
+    view.setHdAtlas('P2', {
+      image,
+      width: P2_HD_ATLAS_SIZE.width,
+      height: P2_HD_ATLAS_SIZE.height,
+      cellWidth: P2_HD_ATLAS_SIZE.cellWidth,
+      cellHeight: P2_HD_ATLAS_SIZE.cellHeight,
+    });
+
+    // CONVERT cast for P2 is 1540ms; even with a shorter 0.8s+0.15s flight/impact, cast must finish all 9 steps.
+    view.playAction('P2', ActionType.CONVERT, 0.8, 0.15);
+    view.updateTimers(1.45);
+    expect(view.getExpression('P2')).toBe('cast');
+    view.updateTimers(0.12);
+    expect(view.getExpression('P2')).toBe('idle');
+
+    // BURST_ATK burst for P2 is 720ms; short 0.3s+0.1s flight/impact must not cut it off.
+    view.playAction('P2', ActionType.BURST_ATK, 0.3, 0.1);
+    view.updateTimers(0.65);
+    expect(view.getExpression('P2')).toBe('burst');
+    view.updateTimers(0.1);
+    expect(view.getExpression('P2')).toBe('idle');
+
+    // hurt for P2 is 495ms; short 0.2s holdSeconds must not cut it off.
+    view.setExpression('P2', 'hurt', 0.2);
+    view.updateTimers(0.45);
+    expect(view.getExpression('P2')).toBe('hurt');
+    view.updateTimers(0.08);
+    expect(view.getExpression('P2')).toBe('idle');
+
+    // Verify P2 attack row (row 2) steps smoothly through all 6 columns (0..5) without skipping.
+    view.playAction('P2', ActionType.ATK, 0.2, 0.1);
+    view.updateTimers(0.025);
+    const seenCols: number[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const ctx = new RecordingContext();
+      view.render(ctx.asContext());
+      const drawn = ctx.images[0];
+      expect(drawn.sy).toBe(2 * P2_HD_ATLAS_SIZE.cellHeight);
+      expect(drawn.sw).toBe(P2_HD_ATLAS_SIZE.cellWidth);
+      expect(drawn.sh).toBe(P2_HD_ATLAS_SIZE.cellHeight);
+      seenCols.push(Math.round(drawn.sx / P2_HD_ATLAS_SIZE.cellWidth));
+      const stepMs = HD_ANIM_TIMINGS.P2.attack.durationsMs[i] ?? 80;
+      const advanceSec =
+        i === 0 ? Math.max(0.01, stepMs / 1000 - 0.025 + 0.002) : stepMs / 1000 + 0.002;
+      view.updateTimers(advanceSec);
+    }
+    expect(seenCols).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(view.getExpression('P2')).toBe('idle');
   });
 });

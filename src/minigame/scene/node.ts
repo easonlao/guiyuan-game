@@ -32,6 +32,8 @@ export class Node {
   public onTouchStart?: TouchHandler;
   public onTouchEnd?: TouchHandler;
   public onTap?: TouchHandler;
+  public onHoverEnter?: TouchHandler;
+  public onHoverLeave?: TouchHandler;
 
   private _parent: Node | null = null;
   private readonly _children: Node[] = [];

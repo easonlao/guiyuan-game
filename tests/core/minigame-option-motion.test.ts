@@ -22,10 +22,12 @@ describe('Option animation timing', () => {
       onImpact: () => events.push('hit'),
       onComplete: () => events.push('done'),
     });
+    const palm = board.getCasterPalm('P1');
     view.update(0.05);
-    expect(view.position).toEqual({ x: 0, y: 0 });
+    expect(view.position.x).toBeCloseTo(palm.x, 5);
+    expect(view.position.y).toBeCloseTo(palm.y, 5);
     view.update(0.2);
-    expect(view.position).not.toEqual({ x: 0, y: 0 });
+    expect(Math.hypot(view.position.x - palm.x, view.position.y - palm.y)).toBeGreaterThan(1);
     expect(events).toEqual([]);
     view.update(0.25);
     const target = board.getSlot('P2', WuXing.EARTH, Polarity.YANG);
@@ -76,15 +78,18 @@ describe('Option animation timing', () => {
     for (const actionType of Object.values(ActionType)) {
       const view = new RuneFlightView({ board: new BoardView() });
       view.playEntrance(stem);
-      view.flyTo('P1', WuXing.FIRE, Polarity.YANG, { actionType });
-      view.update(0.3);
+      view.flyTo('P1', WuXing.FIRE, Polarity.YANG, {
+        actionType,
+        sourceElement: WuXing.WOOD,
+      });
+      view.update(0.4);
       const travel = new RecordingContext();
       view.render(travel.asContext());
       expect(travel.drawCallCount()).toBeGreaterThan(0);
       expect(travel.calls.filter((call) => call === 'save').length).toBe(
         travel.calls.filter((call) => call === 'restore').length,
       );
-      view.update(0.4);
+      view.update(0.3);
       const landing = new RecordingContext();
       view.render(landing.asContext());
       if (actionType === ActionType.PASS) expect(landing.drawCallCount()).toBe(0);
@@ -133,10 +138,12 @@ describe('Scene landing and character motion', () => {
     expect(scene.x).toBe(0);
     scene.update(0.05);
     expect(scene.board.getSlot('P2', WuXing.EARTH, Polarity.YIN).level).toBe(0);
-    expect(scene.characters.getExpression('P2')).toBe('hurt');
+    // 1 -> 0 破盾打球：对方不触发大硬直 hurt，但有轻顿帧与轻震屏。
+    expect(scene.characters.getExpression('P2')).toBe('idle');
     expect(scene.x).toBe(0);
     expect(scene.y).toBe(0);
-    scene.update(0.36);
+    scene.update(0.05);
+    scene.update(0.48);
     expect(scene.characters.getExpression('P1')).toBe('idle');
     expect(scene.phase).toBe('result');
     expect(scene.characters.currentPlayer).toBe('P1');
@@ -155,7 +162,7 @@ describe('Scene landing and character motion', () => {
       .getAvailableActions()
       .find((candidate) => candidate.actionType === ActionType.BURST)!;
     expect(scene.turnManager.executeAction(action).success).toBe(true);
-    scene.update(0.55);
+    scene.update(1.5);
     const target = scene.board.getSlot('P1', WuXing.FIRE, Polarity.YANG);
     expect(scene.runeFlight.position).toEqual({ x: target.x, y: target.y });
     expect(target.level).toBe(2);
@@ -179,7 +186,7 @@ describe('Scene landing and character motion', () => {
   it('a short custom timeline still anticipates, strikes, recovers and can be interrupted', () => {
     const view = new CharacterView({ width: 390 });
     view.playAction('P1', ActionType.ATK, 0.1, 0.1);
-    expect(view.getExpression('P1')).toBe('cast');
+    expect(view.getExpression('P1')).toBe('attack');
     view.updateTimers(0.03);
     expect(view.getExpression('P1')).toBe('attack');
     view.updateTimers(0.14);
@@ -194,6 +201,32 @@ describe('Scene landing and character motion', () => {
     view.updateTimers(1);
     expect(view.getExpression('P2')).toBe('idle');
   });
+
+  it('BURST_ATK directly triggers burst pose without getting stuck in cast, and CONVERT/BURST emit element rim glow', () => {
+    const view = new CharacterView({ width: 390 });
+    const hdImg = {} as CanvasImageSource;
+    view.setHdAtlas('P1', {
+      image: hdImg,
+      width: 1536,
+      height: 1280,
+      cellWidth: 256,
+      cellHeight: 256,
+    });
+    view.playAction('P1', ActionType.BURST_ATK, 0.5, 0.3, WuXing.FIRE);
+    expect(view.getExpression('P1')).toBe('burst');
+    view.updateTimers(0.2);
+    expect(view.getExpression('P1')).toBe('burst');
+    view.updateTimers(0.6);
+    expect(view.getExpression('P1')).toBe('idle');
+
+    view.playAction('P1', ActionType.CONVERT, 0.5, 0.3, WuXing.WOOD);
+    view.updateTimers(0.25);
+    const ctx = new RecordingContext();
+    view.render(ctx.asContext());
+    expect(
+      ctx.gradients.some((g) => g.stops.some((s) => s.color === WUXING_PALETTE[WuXing.WOOD].main)),
+    ).toBe(true);
+  });
 });
 
 describe('Animation continuity and target identity', () => {
@@ -205,7 +238,7 @@ describe('Animation continuity and target identity', () => {
       height: 1254,
       frames: CHARACTER_ATLAS_FRAMES,
     });
-    view.playAction('P1', ActionType.ATK, 0.55, 0.35);
+    view.playAction('P1', ActionType.CONVERT, 0.55, 0.35, WuXing.FIRE);
     view.updateTimers(0.04);
     const midway = new RecordingContext();
     view.render(midway.asContext());
@@ -231,13 +264,13 @@ describe('Animation continuity and target identity', () => {
   it('rune scale remains continuous across charge and release', () => {
     const view = new RuneFlightView({ board: new BoardView(), flightDuration: 0.5 });
     view.playEntrance(stem);
-    view.flyTo('P1', WuXing.FIRE, Polarity.YANG, { actionType: ActionType.TRANS });
+    view.flyTo('P2', WuXing.FIRE, Polarity.YANG, { actionType: ActionType.ATK });
     const scale = (): number => {
       const ctx = new RecordingContext();
       view.render(ctx.asContext());
       return ctx.scales.find((scale) => scale.x !== 1)?.x ?? 1;
     };
-    view.update(0.0895);
+    view.update(0.2195);
     const before = scale();
     view.update(0.001);
     expect(Math.abs(scale() - before)).toBeLessThan(0.005);
@@ -262,6 +295,7 @@ describe('Animation continuity and target identity', () => {
       (path) => path.offset.x === 0 && path.offset.y === 0 && path.strokeWidth === 2,
     );
     expect(pulse?.color).toBe(WUXING_PALETTE[WuXing.EARTH].light);
-    expect(ctx.paths.every((path) => path.points.length === 0)).toBe(true);
+    // 排除中央八角星盘符印（8 顶点），确认没有额外射线（2 点线段）
+    expect(ctx.paths.every((path) => path.points.length !== 2)).toBe(true);
   });
 });

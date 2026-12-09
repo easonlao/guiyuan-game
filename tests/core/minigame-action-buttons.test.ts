@@ -15,7 +15,7 @@ import { WUXING_PALETTE } from '../../src/minigame/pixel-art.js';
 
 describe('Minigame Action Button Presentation Logic', () => {
   describe('a) AUTO action presentation', () => {
-    it('formats AUTO action as 【吸纳】 with specific void/damage hint', () => {
+    it('formats AUTO action as concise 吸纳 · 木阳 without verbose subLabel', () => {
       const act: ActionPayload = {
         actionType: ActionType.AUTO,
         player: 'P1',
@@ -23,8 +23,8 @@ describe('Minigame Action Button Presentation Logic', () => {
         polarity: Polarity.YANG,
       };
       const formatted = formatActionButton(act);
-      expect(formatted.label).toBe('【吸纳】');
-      expect(formatted.subLabel).toBe('天干能量吸纳（充盈虚空/修复道损）');
+      expect(formatted.label).toBe('吸纳 · 木阳');
+      expect(formatted.subLabel).toBe('');
       expect(formatted.isBurst).toBe(false);
     });
   });
@@ -53,8 +53,8 @@ describe('Minigame Action Button Presentation Logic', () => {
         };
 
         const formatted = formatActionButton(act);
-        expect(formatted.label).toBe('【强化】');
-        expect(formatted.subLabel).toBe(`消耗${srcName}·生${targetName}+2`);
+        expect(formatted.label).toBe(`强化 · ${srcName}→${targetName}`);
+        expect(formatted.subLabel).toBe('');
         expect(formatted.isBurst).toBe(true);
       });
     });
@@ -72,7 +72,6 @@ describe('Minigame Action Button Presentation Logic', () => {
     allElements.forEach((src) => {
       it(`formats BURST_ATK correctly for source element ${src}`, () => {
         const target = OVERCOMING_CYCLE[src];
-        const srcName = WUXING_PALETTE[src].name;
         const targetName = WUXING_PALETTE[target].name;
 
         const act: ActionPayload = {
@@ -84,15 +83,15 @@ describe('Minigame Action Button Presentation Logic', () => {
         };
 
         const formatted = formatActionButton(act);
-        expect(formatted.label).toBe('【强破】');
-        expect(formatted.subLabel).toBe(`消耗${srcName}·克${targetName}-2`);
+        expect(formatted.label).toBe(`强破 · 攻${targetName}`);
+        expect(formatted.subLabel).toBe('');
         expect(formatted.isBurst).toBe(true);
       });
     });
   });
 
   describe('d) TRANS and ATK presentation targets', () => {
-    it('formats TRANS using generation target element name and polarity', () => {
+    it('formats TRANS using concise generation target label', () => {
       const act: ActionPayload = {
         actionType: ActionType.TRANS,
         player: 'P1',
@@ -101,12 +100,12 @@ describe('Minigame Action Button Presentation Logic', () => {
       };
       // WOOD generates FIRE
       const formatted = formatActionButton(act);
-      expect(formatted.label).toBe('【化】');
-      expect(formatted.subLabel).toBe('生火(阴)+1');
+      expect(formatted.label).toBe('化 · 木→火');
+      expect(formatted.subLabel).toBe('');
       expect(formatted.isBurst).toBe(false);
     });
 
-    it('formats ATK using overcoming target element name and polarity', () => {
+    it('formats ATK using concise overcoming target label', () => {
       const act: ActionPayload = {
         actionType: ActionType.ATK,
         player: 'P1',
@@ -115,8 +114,8 @@ describe('Minigame Action Button Presentation Logic', () => {
       };
       // WOOD overcomes EARTH
       const formatted = formatActionButton(act);
-      expect(formatted.label).toBe('【破】');
-      expect(formatted.subLabel).toBe('克敌土(阳)-1');
+      expect(formatted.label).toBe('破 · 攻土');
+      expect(formatted.subLabel).toBe('');
       expect(formatted.isBurst).toBe(false);
     });
 
@@ -128,8 +127,8 @@ describe('Minigame Action Button Presentation Logic', () => {
         polarity: Polarity.YIN,
       };
       const formatted = formatActionButton(act);
-      expect(formatted.label).toBe('【调息】');
-      expect(formatted.subLabel).toBe('转同属阴');
+      expect(formatted.label).toBe('调息 · 转阴');
+      expect(formatted.subLabel).toBe('');
       expect(formatted.isBurst).toBe(false);
     });
   });
@@ -201,9 +200,9 @@ describe('Minigame Action Button Presentation Logic', () => {
         polarity: Polarity.YANG,
       };
       const formatted = formatActionButton(passAct);
-      expect(formatted.label).toBe('【消散】');
+      expect(formatted.label).toBe('消散 · 过牌');
       expect(formatted.isBurst).toBe(false);
-      expect(formatted.subLabel).toContain('消散过牌');
+      expect(formatted.subLabel).toBe('');
     });
   });
 });

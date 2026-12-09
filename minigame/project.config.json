@@ -50,7 +50,15 @@
     "include": [
       {
         "type": "file",
-        "value": "assets/characters.png"
+        "value": "assets/battle_bg.jpg"
+      },
+      {
+        "type": "file",
+        "value": "assets/p1_hd_atlas.png"
+      },
+      {
+        "type": "file",
+        "value": "assets/p2_hd_atlas.png"
       }
     ]
   },

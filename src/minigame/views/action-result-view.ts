@@ -1,4 +1,5 @@
 import {
+  ActionPayload,
   ActionType,
   GameState,
   NodeLevel,
@@ -6,9 +7,15 @@ import {
   Polarity,
   WuXing,
 } from '../../core/types/domain.js';
+import { getActionTargetElement } from '../action-button-formatter.js';
 import { Container } from '../scene/container.js';
 import { WUXING_PALETTE } from '../pixel-art.js';
-import { drawPanel, THEME } from '../theme.js';
+import { estimateTextWidth } from '../text-metrics.js';
+import { THEME } from '../theme.js';
+
+export const ACTION_RESULT_COLLAPSED_HEIGHT = 32;
+const RESULT_FONT_SIZE = 12;
+const RESULT_LINE_HEIGHT = 20;
 
 export interface NodeChange {
   readonly player: PlayerId;
@@ -52,23 +59,135 @@ export function describeNodeChange(change: NodeChange): string {
   return `${change.player === 'P1' ? '你' : '天道'}·${WUXING_PALETTE[change.element].name}${change.polarity === Polarity.YIN ? '阴' : '阳'} ${LEVEL_LABEL[change.before]}→${LEVEL_LABEL[change.after]}`;
 }
 
-/** The last action remains readable after the turn changes; tap to see every actual delta. */
+export function describeCompactNodeChange(change: NodeChange): string {
+  const delta = change.after - change.before;
+  const deltaLabel = delta >= 0 ? `+${delta}` : String(delta);
+  const side = change.polarity === Polarity.YIN ? '阴' : '阳';
+  const who = change.player === 'P1' ? '己' : '敌';
+  return `${who}${WUXING_PALETTE[change.element].name}${side} ${deltaLabel}`;
+}
+
+function formatPolarityDeltaList(changes: readonly NodeChange[]): string {
+  if (changes.length === 0) return '';
+  const elemName = WUXING_PALETTE[changes[0].element].name;
+  if (changes.length === 1) {
+    const c = changes[0];
+    const delta = c.after - c.before;
+    const deltaStr = delta >= 0 ? `+${delta}` : String(delta);
+    return `${elemName}${c.polarity === Polarity.YIN ? '阴' : '阳'}${deltaStr}`;
+  }
+  const parts = changes.map((c) => {
+    const delta = c.after - c.before;
+    const deltaStr = delta >= 0 ? `+${delta}` : String(delta);
+    return `${c.polarity === Polarity.YIN ? '阴' : '阳'}${deltaStr}`;
+  });
+  return `${elemName}${parts.join('、')}`;
+}
+
+/** 根据核心解析前后状态，生成悬停预览时的简短明确说明（与实际变更 100% 一致）。 */
+export function describeActionPreview(
+  action: ActionPayload,
+  before: GameState,
+  after: GameState,
+): string {
+  const changes = changedNodes(before, after);
+  const tianGan = before.currentTianGan;
+  const label = ACTION_LABEL[action.actionType];
+
+  switch (action.actionType) {
+    case ActionType.PASS:
+      return `${label}：无有效落点，过牌流转`;
+    case ActionType.AUTO:
+    case ActionType.CONVERT:
+    case ActionType.TRANS:
+    case ActionType.DISSIPATE: {
+      const c = changes[0];
+      if (c === undefined) return `${label}：目标阴阳未变`;
+      const delta = c.after - c.before;
+      const deltaStr = delta >= 0 ? `+${delta}` : String(delta);
+      const side = c.polarity === Polarity.YIN ? '阴' : '阳';
+      return `${label}：己方${WUXING_PALETTE[c.element].name}${side} ${deltaStr}`;
+    }
+    case ActionType.ATK: {
+      const c = changes[0];
+      if (c === undefined) return `${label}：敌方已双损无变化`;
+      const delta = c.after - c.before;
+      const deltaStr = delta >= 0 ? `+${delta}` : String(delta);
+      const side = c.polarity === Polarity.YIN ? '阴' : '阳';
+      return `${label}：攻敌${WUXING_PALETTE[c.element].name}${side} ${deltaStr}`;
+    }
+    case ActionType.BURST: {
+      const srcElem = action.sourceElement ?? tianGan?.element ?? WuXing.WOOD;
+      const consumePol = action.consumePolarity ?? Polarity.YIN;
+      const srcSide = consumePol === Polarity.YIN ? '阴' : '阳';
+      const targetElem = getActionTargetElement(action, tianGan?.element);
+      const targetChanges = changes.filter(
+        (c) => c.player === action.player && c.element === targetElem,
+      );
+      const consumeText = `先耗${WUXING_PALETTE[srcElem].name}${srcSide}-1`;
+      if (targetChanges.length === 0) return `${label}：${consumeText}，目标阴阳未变`;
+      const hasNegative = targetChanges.some((c) => c.after < c.before);
+      const verb = hasNegative ? '再使己方' : '再增己方';
+      return `${label}：${consumeText}，${verb}${formatPolarityDeltaList(targetChanges)}`;
+    }
+    case ActionType.BURST_ATK: {
+      const srcElem = action.sourceElement ?? tianGan?.element ?? WuXing.WOOD;
+      const consumePol = action.consumePolarity ?? Polarity.YANG;
+      const srcSide = consumePol === Polarity.YIN ? '阴' : '阳';
+      const targetElem = getActionTargetElement(action, tianGan?.element);
+      const opp: PlayerId = action.player === 'P1' ? 'P2' : 'P1';
+      const targetChanges = changes.filter((c) => c.player === opp && c.element === targetElem);
+      const consumeText = `先耗${WUXING_PALETTE[srcElem].name}${srcSide}-1`;
+      if (targetChanges.length === 0) return `${label}：${consumeText}，敌方已双损无变化`;
+      return `${label}：${consumeText}，再攻敌${formatPolarityDeltaList(targetChanges)}`;
+    }
+  }
+}
+
+export type ActionResultMode = 'idle' | 'result' | 'preview';
+
+/** 底部提示栏：回合同频展示命中结算战报，并在新天干阶段淡出清空，悬停按钮时同步展示预览说明。 */
 export class ActionResultView extends Container {
   public changes: readonly NodeChange[] = [];
   public title = '';
   public note: string | undefined;
   private width: number;
   private expanded = false;
+  private _mode: ActionResultMode = 'idle';
+  private previewText = '';
+  private fadeTimer = 0;
+  private fadeDuration = 0;
+
   public constructor(width: number) {
     super();
     this.width = width;
     this.visible = false;
     this.onTap = () => {
+      if (this._mode !== 'result' || this.isFading) {
+        return false;
+      }
       this.expanded = !this.expanded;
       this.reflow();
       return true;
     };
   }
+
+  public get mode(): ActionResultMode {
+    return this._mode;
+  }
+
+  public get isFading(): boolean {
+    return this.fadeDuration > 0;
+  }
+
+  public get isPreview(): boolean {
+    return this._mode === 'preview';
+  }
+
+  public get currentText(): string {
+    return this.summaryText();
+  }
+
   public setResult(
     actor: PlayerId,
     action: ActionType | 'showdown',
@@ -76,6 +195,11 @@ export class ActionResultView extends Container {
     changes: readonly NodeChange[],
     note?: string,
   ): void {
+    this._mode = 'result';
+    this.previewText = '';
+    this.fadeTimer = 0;
+    this.fadeDuration = 0;
+    this.alpha = 1;
     this.title = `上一招 · ${actor === 'P1' ? '你' : '天道'}用${stem} · ${action === 'showdown' ? '天命抽牌' : ACTION_LABEL[action]}`;
     this.changes = [...changes];
     this.note = note;
@@ -83,53 +207,211 @@ export class ActionResultView extends Container {
     this.visible = true;
     this.reflow();
   }
+
+  /** 悬停/按住操作按钮时在底部栏同步显示当前预览动作说明。 */
+  public setPreview(text: string): void {
+    this._mode = 'preview';
+    this.previewText = text;
+    this.title = '';
+    this.changes = [];
+    this.note = undefined;
+    this.expanded = false;
+    this.fadeTimer = 0;
+    this.fadeDuration = 0;
+    this.alpha = 1;
+    this.visible = true;
+    this.reflow();
+  }
+
+  /** 仅在处于预览态时清空底部栏，避免误清已结算战报。 */
+  public clearPreview(): void {
+    if (this._mode === 'preview') {
+      this.reset();
+    }
+  }
+
+  /** 回合进入新天干阶段时平滑淡出旧战报；duration <= 0 时立即清空。 */
+  public fadeOut(duration = 0.18): void {
+    if (this._mode !== 'result' || !this.visible) {
+      return;
+    }
+    if (duration <= 0) {
+      this.reset();
+      return;
+    }
+    this.expanded = false;
+    this.fadeTimer = 0;
+    this.fadeDuration = duration;
+    this.reflow();
+  }
+
+  /** 立即清空仍在展示或淡出中的旧战报（保留预览态不被误清）。 */
+  public clearResult(): void {
+    if (this._mode === 'result') {
+      this.reset();
+    }
+  }
+
+  public update(dt: number): void {
+    if (this.fadeDuration <= 0) {
+      return;
+    }
+    this.fadeTimer += dt;
+    const progress = Math.min(1, this.fadeTimer / this.fadeDuration);
+    this.alpha = 1 - progress;
+    if (progress >= 1) {
+      this.reset();
+    }
+  }
+
   public reset(): void {
+    this._mode = 'idle';
+    this.previewText = '';
+    this.fadeTimer = 0;
+    this.fadeDuration = 0;
+    this.alpha = 1;
     this.visible = false;
     this.title = '';
     this.changes = [];
+    this.note = undefined;
     this.expanded = false;
   }
   public resize(width: number): void {
     this.width = width;
     this.reflow();
   }
-  private reflow(): void {
-    const height = this.expanded
-      ? 32 + Math.max(1, this.changes.length + (this.note ? 1 : 0)) * 18
-      : 34;
-    this.hitArea = { x: 0, y: 34 - height, width: this.width, height };
+  private summaryText(): string {
+    if (this._mode === 'preview') {
+      return this.previewText;
+    }
+    if (this._mode === 'idle') {
+      return '';
+    }
+    const shortTitle = this.title.replace(/^上一招\s*·\s*/, '');
+    let detail: string;
+    if (this.changes.length === 0) {
+      detail = this.note ?? '无节点变化';
+    } else {
+      const changesText = this.changes.map(describeCompactNodeChange).join('、');
+      detail = this.note ? `${changesText}（${this.note}）` : changesText;
+    }
+    return `${shortTitle} ｜ ${detail}`;
   }
+
+  private expandedLines(): string[] {
+    const lines =
+      this.changes.length === 0 ? ['未改变任何阴阳状态'] : this.changes.map(describeNodeChange);
+    if (this.note) lines.unshift(this.note);
+    return lines;
+  }
+
+  private reflow(): void {
+    if (this.expanded) {
+      const lines = this.expandedLines();
+      const maxLineW = Math.max(
+        estimateTextWidth(`${this.title}  收起`, RESULT_FONT_SIZE),
+        ...lines.map((line) => estimateTextWidth(line, RESULT_FONT_SIZE)),
+      );
+      const pillWidth = Math.min(this.width, Math.max(228, Math.round(maxLineW + 40)));
+      const pillX = Math.round((this.width - pillWidth) / 2);
+      const height = 36 + Math.max(1, lines.length) * RESULT_LINE_HEIGHT;
+      this.hitArea = {
+        x: pillX,
+        y: ACTION_RESULT_COLLAPSED_HEIGHT - height,
+        width: pillWidth,
+        height,
+      };
+      return;
+    }
+
+    const summary = this.summaryText();
+    const pillWidth = Math.min(
+      this.width,
+      Math.max(180, Math.round(estimateTextWidth(summary, RESULT_FONT_SIZE) + 36)),
+    );
+    const pillX = Math.round((this.width - pillWidth) / 2);
+    this.hitArea = {
+      x: pillX,
+      y: 0,
+      width: pillWidth,
+      height: ACTION_RESULT_COLLAPSED_HEIGHT,
+    };
+  }
+
+  private drawCapsuleRect(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    radius: number,
+    fillColor: string,
+    strokeColor: string,
+  ): void {
+    const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, width, height, r);
+    } else {
+      ctx.rect(x, y, width, height);
+    }
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
   protected override renderSelf(ctx: CanvasRenderingContext2D): void {
     const area = this.hitArea!;
-    drawPanel(ctx, 0, area.y, this.width, area.height, THEME.edge, THEME.deep);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.font = `11px ${THEME.font}`;
-    ctx.fillStyle = THEME.muted;
-    ctx.fillText(this.title, 9, area.y + 10);
-    ctx.fillStyle = THEME.ivory;
+    ctx.save();
     if (this.expanded) {
-      const lines =
-        this.changes.length === 0 ? ['未改变任何阴阳状态'] : this.changes.map(describeNodeChange);
-      if (this.note) lines.unshift(this.note);
-      lines.forEach((line, index) => ctx.fillText(line, 9, area.y + 32 + index * 18));
-      ctx.textAlign = 'right';
-      ctx.fillStyle = THEME.muted;
-      ctx.fillText('收起', this.width - 9, area.y + 10);
-    } else {
-      const first = this.changes[0];
-      ctx.fillText(
-        this.note ?? (first === undefined ? '未改变任何阴阳状态' : describeNodeChange(first)),
-        9,
-        25,
+      this.drawCapsuleRect(
+        ctx,
+        area.x,
+        area.y,
+        area.width,
+        area.height,
+        14,
+        'rgba(10, 26, 33, 0.78)',
+        'rgba(216, 184, 118, 0.36)',
       );
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `${RESULT_FONT_SIZE}px ${THEME.font}`;
+      ctx.fillStyle = THEME.muted;
+      ctx.fillText(this.title, area.x + 16, area.y + 14);
       ctx.textAlign = 'right';
       ctx.fillStyle = THEME.jade;
-      ctx.fillText(
-        this.changes.length > 1 ? `${this.changes.length}处 · 展开` : '查看',
-        this.width - 9,
-        25,
+      ctx.fillText('收起', area.x + area.width - 16, area.y + 14);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = THEME.ivory;
+      const lines = this.expandedLines();
+      lines.forEach((line, index) =>
+        ctx.fillText(line, area.x + 16, area.y + 36 + index * RESULT_LINE_HEIGHT),
       );
+    } else {
+      const isPreview = this._mode === 'preview';
+      this.drawCapsuleRect(
+        ctx,
+        area.x,
+        area.y,
+        area.width,
+        area.height,
+        area.height / 2,
+        isPreview ? 'rgba(10, 28, 34, 0.72)' : 'rgba(10, 26, 33, 0.54)',
+        isPreview ? 'rgba(128, 214, 186, 0.52)' : 'rgba(216, 184, 118, 0.32)',
+      );
+      const summary = this.summaryText();
+      const maxTextWidth = Math.max(80, area.width - 24);
+      const fontSize =
+        estimateTextWidth(summary, RESULT_FONT_SIZE) > maxTextWidth ? 11 : RESULT_FONT_SIZE;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `${fontSize}px ${THEME.font}`;
+      ctx.fillStyle = isPreview ? '#d6fff0' : THEME.ivory;
+      ctx.fillText(summary, area.x + area.width / 2, area.y + area.height / 2);
     }
+    ctx.restore();
   }
 }

@@ -21,6 +21,8 @@ export interface TouchEventSource {
 export class InputManager {
   /** 本次触摸按下时命中的节点；抬起时与同一节点重合才算一次点击。 */
   private pressedNode: Node | null = null;
+  /** 当前悬停命中的节点（仅桌面/鼠标指针移动使用）。 */
+  private hoveredNode: Node | null = null;
 
   public constructor(private readonly stage: Node) {}
 
@@ -40,6 +42,31 @@ export class InputManager {
     if (pressed !== null && pressed === target) {
       pressed.onTap?.(screenX, screenY);
     }
+  }
+
+  /** 鼠标/指针移动：同一节点内移动不重复触发，避免悬停高亮闪烁；按住期间不切换悬停目标。 */
+  public handlePointerMove(screenX: number, screenY: number): void {
+    if (this.pressedNode !== null) {
+      return;
+    }
+    const target = this.stage.hitTest(screenX, screenY);
+    if (target === this.hoveredNode) {
+      return;
+    }
+    const prev = this.hoveredNode;
+    this.hoveredNode = target;
+    prev?.onHoverLeave?.(screenX, screenY);
+    target?.onHoverEnter?.(screenX, screenY);
+  }
+
+  /** 指针离开画布或取消时清理悬停态。 */
+  public handlePointerLeave(): void {
+    if (this.hoveredNode === null) {
+      return;
+    }
+    const prev = this.hoveredNode;
+    this.hoveredNode = null;
+    prev.onHoverLeave?.(-1, -1);
   }
 
   /** 绑定 `wx.onTouchStart` / `wx.onTouchEnd` 风格的事件源。 */

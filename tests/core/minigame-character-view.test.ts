@@ -7,7 +7,7 @@ import {
 } from '../../src/minigame/pixel-art.js';
 import { CharacterActionState } from '../../src/minigame/types.js';
 import { createInitialGameState } from '../../src/core/logic/State.js';
-import { GameState } from '../../src/core/types/domain.js';
+import { ActionType, GameState, Polarity, WuXing } from '../../src/core/types/domain.js';
 import { RecordingContext } from './helpers/recording-context.js';
 
 /** 受控状态：只覆盖本视图关心的字段（回合 / 玩家 / 比分）。 */
@@ -26,6 +26,7 @@ function makeView(): CharacterView {
 const ALL_POSES = Object.keys({
   idle: true,
   attack: true,
+  burst: true,
   hurt: true,
   cast: true,
   celebrate: true,
@@ -68,9 +69,10 @@ function boundsOf(ctx: RecordingContext): {
   return { left, right, top, bottom, width: right - left, height: bottom - top };
 }
 
-/** Avatar frame outlines, excluding the smaller narration panel. */
-function frameBorders(ctx: RecordingContext): string[] {
-  return ctx.strokedRects.filter((rect) => rect.w >= 60 && rect.h >= 100).map((rect) => rect.color);
+/** P1 ground aura center accent color under the formation sprite. */
+function groundAuraColor(ctx: RecordingContext, centerX: number): string | undefined {
+  return ctx.gradients.find((grad) => Math.abs(grad.x0 - centerX) < 1e-6 && grad.r0 === 2)?.stops[0]
+    ?.color;
 }
 
 describe('drawPixelCharacter：卡通修士造型', () => {
@@ -257,99 +259,190 @@ describe('CharacterView：双方角色卡投影', () => {
     expect(ctx.drawCallCount()).toBeGreaterThan(10);
   });
 
-  it('长文案折行后不越出横幅底板（按保守字宽上界断言落笔文本）', () => {
+  it('长文案折行后不越出视口安全边距，顶部采用左右胶囊与中间悬浮提示（无全宽大框）', () => {
     const view = makeView();
     view.update(stateWith({ round: 16, currentPlayer: 'P2' }));
-    view.showBanner('【终轮绝杀·天命抽牌】', '【天命难违】差之一线·先手锁定胜局！(抽中【壬水】)');
+    view.showBanner(
+      '【终轮绝杀·天命抽牌】',
+      '【天命难违】差之一线·先手锁定胜局！(抽中【壬水】连动额外结算长文案测试)',
+    );
 
     const ctx = new RecordingContext();
     view.render(ctx.asContext());
 
-    // 横幅底板不靠实现常量识别：它是画面里最宽的一块底板（两侧头像列给它让位）。
-    const banner = ctx.rects.reduce((widest, rect) => (rect.w > widest.w ? rect : widest));
-    const bannerTexts = ctx.texts.filter(
-      (line) => line.y >= banner.y && line.y <= banner.y + banner.h,
+    // 顶部不再画横贯全屏的大黑框，只保留左右双侧紧凑胶囊，下方各自附带 5 格紧凑五行状态栏。
+    const hudPills = ctx.rects.filter((rect) => rect.h >= 30 && rect.w >= 40);
+    expect(hudPills.length).toBe(2);
+    expect(hudPills.every((rect) => rect.w < 140)).toBe(true);
+    const [leftPill, rightPill] = hudPills;
+    expect(leftPill.x).toBe(10);
+    expect(rightPill.x + rightPill.w).toBe(365);
+
+    const pillTexts = ctx.texts.filter(
+      (line) => line.y >= leftPill.y && line.y <= leftPill.y + leftPill.h,
     );
-    expect(bannerTexts.length).toBeGreaterThan(0);
+    expect(pillTexts.some((line) => line.text.includes('你 · 0分'))).toBe(true);
+    expect(pillTexts.some((line) => line.text.includes('天道 · 0分'))).toBe(true);
+    expect(pillTexts.filter((line) => line.text === '归元 0/5')).toHaveLength(2);
+
+    // 双方顶部各自有一排固定顺序（木 火 土 金 水）的紧凑五行状态栏。
+    const statusLabels = ctx.texts.filter((line) =>
+      ['木', '火', '土', '金', '水'].includes(line.text),
+    );
+    expect(statusLabels.map((line) => line.text)).toEqual([
+      '木',
+      '火',
+      '土',
+      '金',
+      '水',
+      '木',
+      '火',
+      '土',
+      '金',
+      '水',
+    ]);
+
+    // 中央折行正文保持居中且不越出视口左右安全边距。
+    const bannerTexts = ctx.texts.filter(
+      (line) => line.y > leftPill.y + leftPill.h && line.x === 375 / 2,
+    );
+    expect(bannerTexts.length).toBeGreaterThanOrEqual(2);
     for (const line of bannerTexts) {
-      // 全角等宽字的上界：每字不超过 1.25 倍字号。
-      const upperBound = [...line.text].length * line.fontSize * 1.25;
-      expect(line.x - upperBound / 2).toBeGreaterThanOrEqual(banner.x);
-      expect(line.x + upperBound / 2).toBeLessThanOrEqual(banner.x + banner.w);
+      const upperBound = [...line.text].length * line.fontSize * 1.05;
+      expect(line.x - upperBound / 2).toBeGreaterThanOrEqual(10);
+      expect(line.x + upperBound / 2).toBeLessThanOrEqual(365);
     }
   });
 
-  it('视图按原尺寸落笔角色：头像里的路径与直接渲染该姿势一致', () => {
+  it('未加载图集前不绘制旧版像素小人，加载高清图集后正确渲染角色立绘', () => {
     const view = makeView();
     view.update(stateWith({ currentPlayer: 'P1' }));
     view.setExpression('P1', 'celebrate', 0.5);
     view.setExpression('P2', 'lose', 0.5);
 
-    const ctx = new RecordingContext();
-    view.render(ctx.asContext());
+    const beforeCtx = new RecordingContext();
+    view.render(beforeCtx.asContext());
+    expect(beforeCtx.images).toHaveLength(0);
+    expect(beforeCtx.calls).not.toContain('quadraticCurveTo');
 
-    // 视图不得再叠任何缩放：头像里的路径必须与直接绘制同一姿势完全相同。
-    const poses: readonly (readonly ['P1' | 'P2', CharacterActionState])[] = [
-      ['P1', 'celebrate'],
-      ['P2', 'lose'],
-    ];
-    for (const [player, pose] of poses) {
-      const expected = renderPose(pose, player === 'P1').paths.map(
-        ({ offset: _offset, ...path }) => path,
-      );
-      expect(expected.length).toBeGreaterThan(0);
-      for (const path of expected) {
-        expect(
-          ctx.paths.map(({ offset: _offset, ...drawn }) => drawn),
-          `${player} 的 ${pose} 路径`,
-        ).toContainEqual(path);
-      }
-    }
+    const hdImg = {} as CanvasImageSource;
+    view.setHdAtlas('P1', {
+      image: hdImg,
+      width: 1536,
+      height: 1280,
+      cellWidth: 256,
+      cellHeight: 256,
+    });
+    view.setHdAtlas('P2', {
+      image: hdImg,
+      width: 1536,
+      height: 1280,
+      cellWidth: 256,
+      cellHeight: 256,
+    });
+    const afterCtx = new RecordingContext();
+    view.render(afterCtx.asContext());
+    expect(afterCtx.images).toHaveLength(2);
   });
 
-  it('七种姿势的描边色两两不同：新状态不静默落回待机 / 默认色', () => {
+  it('不绘制人物脚下暗色椭圆阴影或多余地面底盘', () => {
     const view = makeView();
-    // P1 非行动方：待机取 P1 本色，其余六态必须各自换色。
-    view.update(stateWith({ currentPlayer: 'P2' }));
-
-    const colors = new Map<CharacterActionState, string>();
-    for (const pose of ALL_POSES) {
-      view.setExpression('P1', pose, 999);
-      const ctx = new RecordingContext();
-      view.render(ctx.asContext());
-      const borders = frameBorders(ctx);
-      expect(borders.length, `${pose} 的头像框描边`).toBeGreaterThan(0);
-      colors.set(pose, borders[0]);
-    }
-
-    // 配色取值不抄实现：只要两两不同，就算真的给每个姿势各自配了色。
-    expect(new Set(colors.values()).size, JSON.stringify([...colors])).toBe(ALL_POSES.length);
-  });
-
-  it('放大后的角色画在 100px 以上的头像框里，两列对称地分居左右且不越出屏幕', () => {
-    const view = makeView();
+    const hdImg = {} as CanvasImageSource;
+    view.setHdAtlas('P1', {
+      image: hdImg,
+      width: 1536,
+      height: 1280,
+      cellWidth: 256,
+      cellHeight: 256,
+    });
+    view.setHdAtlas('P2', {
+      image: hdImg,
+      width: 1536,
+      height: 1280,
+      cellWidth: 256,
+      cellHeight: 256,
+    });
     view.update(stateWith({ currentPlayer: 'P1' }));
-    view.setExpression('P1', 'attack', 0.5);
-    view.setExpression('P2', 'celebrate', 0.5);
+    const ctx = new RecordingContext();
+    view.render(ctx.asContext());
+    // 没有任何脚底暗色椭圆阴影渐变（rgba(4, 7, 15, ...)）
+    expect(ctx.gradients.some((g) => g.stops.some((s) => s.color.includes('4, 7, 15')))).toBe(
+      false,
+    );
+    expect(groundAuraColor(ctx, view.getCharacterFrame('P1').centerX)).toBeUndefined();
+    expect(groundAuraColor(ctx, view.getCharacterFrame('P2').centerX)).toBeUndefined();
+  });
+
+  it('取消顶部小头像框，双阵心立绘放大斜向对峙，并支持受击白闪与 P2 悬空呼吸微浮', () => {
+    const view = makeView();
+    const hdImg = {} as CanvasImageSource;
+    view.setHdAtlas('P1', {
+      image: hdImg,
+      width: 1536,
+      height: 1280,
+      cellWidth: 256,
+      cellHeight: 256,
+    });
+    view.setHdAtlas('P2', {
+      image: hdImg,
+      width: 1536,
+      height: 1280,
+      cellWidth: 256,
+      cellHeight: 256,
+    });
+    view.update({
+      ...stateWith({ currentPlayer: 'P1' }),
+      players: {
+        ...stateWith().players,
+        P1: { ...stateWith().players.P1, score: 3 },
+        P2: { ...stateWith().players.P2, score: 5 },
+      },
+    });
     const ctx = new RecordingContext();
     view.render(ctx.asContext());
 
-    // 头像框底板不靠实现常量识别：画面里仅有的两块高 ≥ 100px 的大底板。
-    const frames = ctx.rects.filter((rect) => rect.w >= 60 && rect.h >= 100);
-    expect(frames.length).toBe(2);
-    const [left, right] = [...frames].sort((a, b) => a.x - b.x);
-    expect(left.x).toBeGreaterThanOrEqual(0);
-    expect(right.x + right.w).toBeLessThanOrEqual(375);
-    // 两列左右对称，中间留给横幅。
-    expect(left.x).toBeCloseTo(375 - (right.x + right.w), 5);
-    expect(right.x - (left.x + left.w)).toBeGreaterThan(0);
+    // 顶部 88×112 小头像框与全宽大黑框均已取消，仅保留左右紧凑微光胶囊。
+    expect(ctx.rects.filter((rect) => rect.w <= 120 && rect.h >= 80)).toHaveLength(0);
+    expect(ctx.rects.every((rect) => rect.w < 140)).toBe(true);
+    // 顶部左右胶囊分别展示双方得分与归元进度。
+    expect(ctx.texts.some((t) => t.text.includes('你 · 3分'))).toBe(true);
+    expect(ctx.texts.some((t) => t.text.includes('天道 · 5分'))).toBe(true);
+    expect(ctx.texts.filter((t) => t.text === '归元 0/5')).toHaveLength(2);
 
-    // 框高落在 100–120px，且装得下放大后的角色（含跳跃浮动）。
-    expect(left.h).toBeGreaterThanOrEqual(100);
-    expect(left.h).toBeLessThanOrEqual(120);
-    const sprite = boundsOf(renderPose('celebrate'));
-    expect(left.h).toBeGreaterThanOrEqual(sprite.height);
-    expect(left.w).toBeGreaterThanOrEqual(sprite.width);
+    // 双方放大立绘位于左下 P1 与右上 P2 阵心对峙，高度明显放大。
+    const p1Frame = view.getCharacterFrame('P1');
+    const p2Frame = view.getCharacterFrame('P2');
+    expect(p1Frame.height).toBeGreaterThanOrEqual(180);
+    expect(p2Frame.height).toBeGreaterThanOrEqual(180);
+    expect(p1Frame.centerX).toBeLessThan(p2Frame.centerX);
+    expect(p1Frame.centerY).toBeGreaterThan(p2Frame.centerY);
+
+    // 受击触发克制白闪并随时间衰减（居中在胸核处，不再过曝覆盖全身）。
+    view.setExpression('P2', 'hurt', 0.4);
+    expect(view.getHurtFlash('P2')).toBeGreaterThan(0);
+    const hurtCtx = new RecordingContext();
+    view.render(hurtCtx.asContext());
+    const p2Chest = view.getChestPosition('P2');
+    const hurtGradient = hurtCtx.gradients.find(
+      (g) => g.r0 === 0 && (g.stops[0]?.color.includes('255, 255, 255') ?? false),
+    );
+    expect(hurtGradient).toBeDefined();
+    expect(hurtGradient!.x0).toBeCloseTo(p2Chest.x, 1);
+    expect(Math.abs(hurtGradient!.y0 - p2Chest.y)).toBeLessThanOrEqual(2.5);
+    expect(hurtGradient!.r1).toBeLessThanOrEqual(p2Frame.width * 0.25);
+    view.updateTimers(0.3);
+    expect(view.getHurtFlash('P2')).toBe(0);
+
+    // P2 待机悬空呼吸微浮：随时间推移 P2 垂直绘制偏移发生变化。
+    view.resetFeedback();
+    view.updateTimers(0.1);
+    const ctxA = new RecordingContext();
+    view.render(ctxA.asContext());
+    view.updateTimers(0.45);
+    const ctxB = new RecordingContext();
+    view.render(ctxB.asContext());
+    const p2ImageY = (rc: RecordingContext) => rc.images[1]?.y ?? 0;
+    expect(p2ImageY(ctxA)).not.toBeCloseTo(p2ImageY(ctxB), 5);
   });
 
   it('视口变化后重新投影不抛错', () => {
@@ -360,6 +453,64 @@ describe('CharacterView：双方角色卡投影', () => {
     const ctx = new RecordingContext();
     expect(() => view.render(ctx.asContext())).not.toThrow();
     expect(view.currentPlayer).toBe('P2');
+  });
+
+  it('playAction：破与强破立即进入 attack / burst，化与强化进入 cast，命中后再收招', () => {
+    const view = makeView();
+    view.playAction('P1', ActionType.ATK, 0.55, 0.35);
+    expect(view.getExpression('P1')).toBe('attack');
+    view.updateTimers(0.1);
+    expect(view.getExpression('P1')).toBe('attack');
+    view.updateTimers(0.8);
+    expect(view.getExpression('P1')).toBe('idle');
+
+    view.playAction('P1', ActionType.BURST_ATK, 0.72, 0.3);
+    expect(view.getExpression('P1')).toBe('burst');
+    view.updateTimers(0.1);
+    expect(view.getExpression('P1')).toBe('burst');
+    view.updateTimers(0.95);
+    expect(view.getExpression('P1')).toBe('idle');
+
+    view.setHdAtlas('P1', {
+      image: {} as CanvasImageSource,
+      width: 1752,
+      height: 1280,
+      cellWidth: 292,
+      cellHeight: 256,
+    });
+    const idleCtx = new RecordingContext();
+    view.render(idleCtx.asContext());
+    const idleStrokes = idleCtx.calls.filter((c) => c === 'stroke').length;
+
+    view.playAction('P1', ActionType.CONVERT, 1.4, 0.15, WuXing.FIRE);
+    expect(view.getExpression('P1')).toBe('cast');
+
+    // 持印期：仅在角色背后与手心/胸核绘制无边径向柔光，不额外绘制圆形/椭圆 stroke 线框，且立绘 brightness <= 1.18
+    view.updateTimers(0.7);
+    const castCtx = new RecordingContext();
+    const rawCastCtx = castCtx.asContext();
+    const recordedFilters: string[] = [];
+    let currentFilter = 'none';
+    Object.defineProperty(rawCastCtx, 'filter', {
+      get: () => currentFilter,
+      set: (value: string) => {
+        currentFilter = value;
+        recordedFilters.push(value);
+      },
+      configurable: true,
+    });
+    view.render(rawCastCtx);
+    expect(castCtx.gradients.length).toBeGreaterThan(idleCtx.gradients.length);
+    expect(castCtx.calls).not.toContain('ellipse');
+    expect(castCtx.calls.filter((c) => c === 'stroke').length).toBe(idleStrokes);
+    const brightnessValues = recordedFilters
+      .map((f) => /brightness\(([\d.]+)\)/.exec(f)?.[1])
+      .filter((v): v is string => v !== undefined)
+      .map(Number);
+    expect(brightnessValues.length).toBeGreaterThan(0);
+    for (const b of brightnessValues) {
+      expect(b).toBeLessThanOrEqual(1.18);
+    }
   });
 });
 
@@ -377,8 +528,67 @@ describe('CharacterView: compact native result banner', () => {
     expect(bannerLines.length).toBeGreaterThan(0);
     expect(bannerLines.length).toBeLessThanOrEqual(3);
     for (const line of bannerLines) {
-      expect(line.y - line.fontSize / 2).toBeGreaterThanOrEqual(118);
+      expect(line.y - line.fontSize / 2).toBeGreaterThanOrEqual(94);
       expect(line.y + line.fontSize / 2).toBeLessThanOrEqual(182);
     }
+  });
+});
+
+describe('CharacterView: 顶部五行状态栏 4 档与预览/结算脉冲', () => {
+  it('清晰绘制 0/1/2/-1 阴/阳分瓣、2+2 亢极赤橙外框，并响应预览呼吸与结算脉冲', () => {
+    const view = new CharacterView({ width: 375, safeTop: 24 });
+    const base = stateWith();
+    const state: GameState = {
+      ...base,
+      players: {
+        ...base.players,
+        P1: {
+          ...base.players.P1,
+          board: {
+            ...base.players.P1.board,
+            [WuXing.WOOD]: { yin: 2, yang: 2 },
+            [WuXing.FIRE]: { yin: -1, yang: 1 },
+          },
+        },
+      },
+    };
+    view.update(state);
+    view.setWuxingPreview([
+      { player: 'P1', element: WuXing.FIRE, polarity: Polarity.YANG, delta: 1 },
+    ]);
+    view.triggerWuxingPulse('P1', WuXing.WOOD, Polarity.YIN, -1, 0.48);
+
+    const ctx = new RecordingContext();
+    view.render(ctx.asContext());
+
+    // 2+2 亢极赤橙外框、预览暖金呼吸框、-1 赤红碎裂脉冲框均被绘制
+    expect(ctx.calls).toContain('roundRect');
+    expect(ctx.strokedRects.some((r) => r.color === '#ffd875')).toBe(true);
+    expect(ctx.strokedRects.some((r) => r.color === '#ff6b35')).toBe(true);
+
+    // 脉冲随 updateTimers 衰减清除
+    view.updateTimers(0.55);
+    const afterCtx = new RecordingContext();
+    view.render(afterCtx.asContext());
+    expect(afterCtx.strokedRects.some((r) => r.color === '#ff6b35')).toBe(false);
+  });
+
+  it('入体/出体锚点精准对齐主角胸前合印双手与天道胸口青蓝道核，而非脚踝或膝盖', () => {
+    const view = makeView();
+    const p1Frame = view.getCharacterFrame('P1');
+    const p2Frame = view.getCharacterFrame('P2');
+    const p1Palm = view.getPalmPosition('P1');
+    const p2Palm = view.getPalmPosition('P2');
+    const p2Chest = view.getChestPosition('P2');
+
+    // P1 合印双手在立绘上胸区（约 32% 帧高），而非腰胯/脚踝（> 50% 帧高）
+    expect((p1Palm.y - p1Frame.y) / p1Frame.height).toBeCloseTo(0.31, 1);
+    expect(Math.abs(p1Palm.x - p1Frame.centerX)).toBeLessThan(p1Frame.width * 0.08);
+
+    // P2 锚点与胸口道核重合在青蓝道核中心（约 41.6% 绘宽、32.5% 帧高），而非膝盖
+    expect(p2Palm.x).toBeCloseTo(p2Chest.x, 5);
+    expect(p2Palm.y).toBeCloseTo(p2Chest.y, 5);
+    expect((p2Chest.y - p2Frame.y) / p2Frame.height).toBeCloseTo(0.315, 1);
+    expect(p2Chest.x).toBeLessThan(p2Frame.centerX);
   });
 });

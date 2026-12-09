@@ -24,8 +24,39 @@ export interface PreviewGhost {
   readonly after: NodeData;
 }
 
+export interface PreviewOutcome {
+  readonly ghost: PreviewGhost | null;
+  readonly nextState: GameState;
+}
+
 /** 预览用的解析器：`resolve` 是纯函数，构造一次复用即可（不用进回合管理器的实例）。 */
 const PREVIEW_RESOLVER = new ActionResolver();
+
+/**
+ * 真跑一遍核心解析器，同时返回幽灵态与完整结算后快照，供按钮预览与底部说明共用同一真源。
+ */
+export function resolvePreviewOutcome(action: ActionPayload, state: GameState): PreviewOutcome {
+  const nextState = PREVIEW_RESOLVER.resolve(state, action).nextState;
+  const target = resolveCandidateTarget(action, {
+    tianGan: state.currentTianGan,
+    boards: {
+      P1: state.players.P1.board,
+      P2: state.players.P2.board,
+    },
+  });
+  if (target === null) {
+    return { ghost: null, nextState };
+  }
+  const before = state.players[target.player].board[target.element];
+  const after = nextState.players[target.player].board[target.element];
+  if (after.yin === before.yin && after.yang === before.yang) {
+    return { ghost: null, nextState };
+  }
+  return {
+    ghost: { player: target.player, element: target.element, before, after },
+    nextState,
+  };
+}
 
 /**
  * 解析一个候选动作的幽灵态：先按票 03 的口径取目标节点，再真跑解析器读它结算后的等级。
@@ -35,23 +66,5 @@ const PREVIEW_RESOLVER = new ActionResolver();
  * （例如强化打在相生目标 (2, 2) 上时，两次 ±1 互相抵消）。
  */
 export function resolvePreviewGhost(action: ActionPayload, state: GameState): PreviewGhost | null {
-  const target = resolveCandidateTarget(action, {
-    tianGan: state.currentTianGan,
-    boards: {
-      P1: state.players.P1.board,
-      P2: state.players.P2.board,
-    },
-  });
-  if (target === null) {
-    return null;
-  }
-  const before = state.players[target.player].board[target.element];
-  // 真跑一遍解析器：爆发两类的目标侧不在载荷里，只有解析结果才是真实落点。
-  const after = PREVIEW_RESOLVER.resolve(state, action).nextState.players[target.player].board[
-    target.element
-  ];
-  if (after.yin === before.yin && after.yang === before.yang) {
-    return null;
-  }
-  return { player: target.player, element: target.element, before, after };
+  return resolvePreviewOutcome(action, state).ghost;
 }

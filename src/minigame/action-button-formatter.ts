@@ -46,70 +46,71 @@ export function formatActionButton(act: ActionPayload): FormattedActionButton {
 
   const srcElem = act.sourceElement ?? act.element ?? WuXing.WOOD;
   const srcName = WUXING_PALETTE[srcElem]?.name ?? '';
+  const polName = act.polarity === Polarity.YANG ? '阳' : '阴';
 
   switch (act.actionType) {
     case ActionType.AUTO: {
-      label = '【吸纳】';
-      subLabel = '天干能量吸纳（充盈虚空/修复道损）';
+      label = `吸纳 · ${srcName}${polName}`;
+      subLabel = '';
       color = '#68d391';
       break;
     }
 
     case ActionType.CONVERT: {
-      label = '【调息】';
-      subLabel = `转同属${act.polarity === Polarity.YANG ? '阳' : '阴'}`;
+      label = `调息 · 转${polName}`;
+      subLabel = '';
       color = '#63b3ed';
       break;
     }
 
     case ActionType.TRANS: {
-      label = '【化】';
       const targetElem = getActionTargetElement(act);
       const targetName = WUXING_PALETTE[targetElem]?.name ?? '';
-      subLabel = `生${targetName}(${act.polarity === Polarity.YANG ? '阳' : '阴'})+1`;
+      label = `化 · ${srcName}→${targetName}`;
+      subLabel = '';
       color = '#4fd1c5';
       break;
     }
 
     case ActionType.ATK: {
-      label = '【破】';
       const targetElem = getActionTargetElement(act);
       const targetName = WUXING_PALETTE[targetElem]?.name ?? '';
-      subLabel = `克敌${targetName}(${act.polarity === Polarity.YANG ? '阳' : '阴'})-1`;
+      label = `破 · 攻${targetName}`;
+      subLabel = '';
       color = '#fc8181';
       break;
     }
 
     case ActionType.BURST: {
-      label = '【强化】';
       const targetElem = getActionTargetElement(act);
       const targetName = WUXING_PALETTE[targetElem]?.name ?? '';
-      subLabel = `消耗${srcName}·生${targetName}+2`;
+      label = `强化 · ${srcName}→${targetName}`;
+      subLabel = '';
       color = '#f6e05e';
       isBurst = true;
       break;
     }
 
     case ActionType.BURST_ATK: {
-      label = '【强破】';
       const targetElem = getActionTargetElement(act);
       const targetName = WUXING_PALETTE[targetElem]?.name ?? '';
-      subLabel = `消耗${srcName}·克${targetName}-2`;
+      label = `强破 · 攻${targetName}`;
+      subLabel = '';
       color = '#f56565';
       isBurst = true;
       break;
     }
 
     case ActionType.DISSIPATE: {
-      label = '【散气】';
-      subLabel = `天道满溢则亏·${act.polarity === Polarity.YANG ? '阳' : '阴'}回落至加持(-1)`;
+      label = `散气 · ${srcName}${polName}`;
+      subLabel = '';
       color = '#e2e8f0';
       break;
     }
 
     case ActionType.PASS: {
-      label = '【消散】';
-      subLabel = '无有效动作·消散过牌交接回合';
+      label = '消散 · 过牌';
+      subLabel = '';
       color = '#a0aec0';
       break;
     }

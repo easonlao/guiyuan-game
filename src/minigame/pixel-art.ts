@@ -78,6 +78,7 @@ export function drawPixelCharacter(
   const bob: Record<CharacterActionState, number> = {
     idle: Math.sin(animTick * 0.08) * 2,
     attack: -2,
+    burst: -3,
     cast: Math.sin(animTick * 0.06) * 1.5,
     hurt: 2,
     celebrate: -Math.abs(Math.sin(animTick * 0.12)) * 3,
@@ -528,6 +529,10 @@ export function drawPixelCharacter(
       arm(-1, -6.2, 0.2);
       arm(1, 8.8, -2.8);
       break;
+    case 'burst':
+      arm(-1, -7.2, -2.2);
+      arm(1, 8.8, -3.4);
+      break;
     case 'cast':
       arm(-1, -1.1, -2.6);
       arm(1, 1.1, -2.6);
@@ -573,35 +578,289 @@ export function drawPixelCharacter(
   ctx.restore();
 }
 
-/** 绘制中央天元区天干符文（柔和流光气劲风格） */
+export const ENERGY_ORB_PALETTE: Record<
+  WuXing,
+  {
+    readonly yin: string;
+    readonly yinRim: string;
+    readonly yang: string;
+    readonly yangRim: string;
+    readonly glow: string;
+  }
+> = {
+  [WuXing.WOOD]: {
+    yin: '#147a58',
+    yinRim: '#38cc96',
+    yang: '#98f5be',
+    yangRim: '#d9ffea',
+    glow: '#4fd18b',
+  },
+  [WuXing.FIRE]: {
+    yin: '#8c2d19',
+    yinRim: '#eb6538',
+    yang: '#ffb36b',
+    yangRim: '#ffe8c2',
+    glow: '#f26d5b',
+  },
+  [WuXing.EARTH]: {
+    yin: '#7a4b12',
+    yinRim: '#d99b38',
+    yang: '#ffe07a',
+    yangRim: '#fff5cc',
+    glow: '#d9a74a',
+  },
+  [WuXing.METAL]: {
+    yin: '#394b63',
+    yinRim: '#7f9bbd',
+    yang: '#fff2c6',
+    yangRim: '#ffffff',
+    glow: '#e6d8ad',
+  },
+  [WuXing.WATER]: {
+    yin: '#163d73',
+    yinRim: '#3e88db',
+    yang: '#9ee8ff',
+    yangRim: '#e0f8ff',
+    glow: '#5ca8e6',
+  },
+};
+
+interface CenterRuneStyle {
+  readonly main: string;
+  readonly light: string;
+  readonly dark: string;
+}
+
+const CENTER_RUNE_STYLES: Record<WuXing, CenterRuneStyle> = {
+  [WuXing.WOOD]: { main: '#4fd18b', light: '#b8f7d4', dark: '#143627' },
+  [WuXing.FIRE]: { main: '#f26d5b', light: '#ffd4c2', dark: '#3d1514' },
+  [WuXing.EARTH]: { main: '#d9a74a', light: '#ffebb3', dark: '#36260f' },
+  [WuXing.METAL]: { main: '#e6d8ad', light: '#fff9e6', dark: '#2c2920' },
+  [WuXing.WATER]: { main: '#5ca8e6', light: '#c4e7ff', dark: '#112840' },
+};
+
+function tracePolygon(ctx: any, sides: number, r: number, offsetAngle = 0): void {
+  ctx.beginPath();
+  for (let i = 0; i < sides; i += 1) {
+    const a = offsetAngle + (i * Math.PI * 2) / sides;
+    const vx = Math.cos(a) * r;
+    const vy = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(vx, vy);
+    else ctx.lineTo(vx, vy);
+  }
+  ctx.closePath();
+}
+
+function traceStar(
+  ctx: any,
+  points: number,
+  outerR: number,
+  innerR: number,
+  offsetAngle = 0,
+): void {
+  ctx.beginPath();
+  const total = points * 2;
+  for (let i = 0; i < total; i += 1) {
+    const a = offsetAngle + (i * Math.PI) / points;
+    const r = i % 2 === 0 ? outerR : innerR;
+    const vx = Math.cos(a) * r;
+    const vy = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(vx, vy);
+    else ctx.lineTo(vx, vy);
+  }
+  ctx.closePath();
+}
+
+function traceWaveCircle(ctx: any, baseR: number, amp: number, waves: number, phase: number): void {
+  const steps = 36;
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i += 1) {
+    const a = (i / steps) * Math.PI * 2;
+    const r = baseR + Math.sin(a * waves + phase) * amp;
+    const vx = Math.cos(a) * r;
+    const vy = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(vx, vy);
+    else ctx.lineTo(vx, vy);
+  }
+  ctx.closePath();
+}
+
+function drawElementRuneFrame(
+  ctx: any,
+  element: WuXing,
+  outerR: number,
+  style: CenterRuneStyle,
+  isYang: boolean,
+  animTick: number,
+): void {
+  const orbPal = ENERGY_ORB_PALETTE[element];
+  const rimHighlight = isYang ? orbPal.yangRim : orbPal.yinRim;
+  const innerStroke = isYang ? '#fff5cc' : orbPal.yinRim;
+  const innerR = outerR * 0.76;
+
+  const strokeBackdropAndRim = (): void => {
+    if (typeof ctx.createRadialGradient === 'function') {
+      const bg = ctx.createRadialGradient(0, -outerR * 0.16, outerR * 0.1, 0, 0, outerR);
+      if (isYang) {
+        bg.addColorStop(0, orbPal.yangRim);
+        bg.addColorStop(0.62, orbPal.yang);
+        bg.addColorStop(1, orbPal.glow);
+      } else {
+        bg.addColorStop(0, orbPal.yin);
+        bg.addColorStop(0.75, style.dark);
+        bg.addColorStop(1, '#090e1c');
+      }
+      ctx.fillStyle = bg;
+    } else {
+      ctx.fillStyle = isYang ? orbPal.yang : orbPal.yin;
+    }
+    ctx.fill();
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = isYang ? 'rgba(32, 20, 8, 0.85)' : 'rgba(8, 12, 24, 0.92)';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.strokeStyle = isYang ? orbPal.yangRim : orbPal.yinRim;
+    ctx.lineWidth = isYang ? 1.8 : 1.5;
+    ctx.stroke();
+  };
+
+  switch (element) {
+    case WuXing.WOOD: {
+      // 翠玉绿 + 六角叶棱双环
+      tracePolygon(ctx, 6, outerR, -Math.PI / 2);
+      strokeBackdropAndRim();
+      tracePolygon(ctx, 6, innerR, -Math.PI / 2 + Math.PI / 6);
+      ctx.strokeStyle = innerStroke;
+      ctx.lineWidth = 1.05;
+      ctx.stroke();
+      ctx.fillStyle = rimHighlight;
+      for (let i = 0; i < 6; i += 1) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 3;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * outerR * 0.88, Math.sin(a) * outerR * 0.88, 1.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case WuXing.FIRE: {
+      // 赤焰橙红 + 尖角炎星菱框
+      traceStar(ctx, 4, outerR * 1.08, outerR * 0.72, -Math.PI / 2);
+      strokeBackdropAndRim();
+      tracePolygon(ctx, 4, innerR * 0.92, 0);
+      ctx.strokeStyle = innerStroke;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      break;
+    }
+    case WuXing.EARTH: {
+      // 厚土琥珀金 + 外圆内方八卦方印
+      ctx.beginPath();
+      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+      strokeBackdropAndRim();
+      const sq = innerR * 0.88;
+      ctx.beginPath();
+      ctx.rect(-sq, -sq, sq * 2, sq * 2);
+      ctx.strokeStyle = innerStroke;
+      ctx.lineWidth = 1.15;
+      ctx.stroke();
+      for (let i = 0; i < 8; i += 1) {
+        const a = (i * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * (outerR * 0.84), Math.sin(a) * (outerR * 0.84));
+        ctx.lineTo(Math.cos(a) * (outerR * 0.96), Math.sin(a) * (outerR * 0.96));
+        ctx.strokeStyle = rimHighlight;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+      break;
+    }
+    case WuXing.METAL: {
+      // 银白鎏金 + 锐利四芒剑星框
+      traceStar(ctx, 4, outerR * 1.12, outerR * 0.56, -Math.PI / 4);
+      strokeBackdropAndRim();
+      ctx.beginPath();
+      ctx.arc(0, 0, innerR * 0.82, 0, Math.PI * 2);
+      ctx.strokeStyle = innerStroke;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      break;
+    }
+    case WuXing.WATER: {
+      // 沧澜青蓝 + 双重水波圆环
+      const phase = animTick * 0.05;
+      traceWaveCircle(ctx, outerR * 0.97, outerR * 0.055, 6, phase);
+      strokeBackdropAndRim();
+      traceWaveCircle(ctx, innerR * 0.94, outerR * 0.04, 6, -phase);
+      ctx.strokeStyle = innerStroke;
+      ctx.lineWidth = 1.05;
+      ctx.stroke();
+      break;
+    }
+  }
+
+  // 阳干明亮暖金外轮廓光晕，阴干沉静冷辉外轮廓
+  ctx.beginPath();
+  ctx.arc(0, 0, outerR * 1.08, 0, Math.PI * 2);
+  ctx.strokeStyle = isYang ? 'rgba(255, 224, 130, 0.9)' : 'rgba(110, 158, 224, 0.58)';
+  ctx.lineWidth = isYang ? 1.7 : 1.15;
+  ctx.stroke();
+}
+
+/** 绘制中央天元区天干赛璐璐星盘符印（五行专属几何阵框 + 居中天干单字，色彩辨五行、明暗冷暖辨阴阳） */
 export function drawCenterTianGanRune(
   ctx: any,
   centerX: number,
   centerY: number,
   tg: TianGanInfo,
   animTick: number,
-  radius = 25,
+  radius = 28,
 ): void {
-  const elemCfg = WUXING_PALETTE[tg.element] ?? WUXING_PALETTE[WuXing.WOOD];
-  const polarityName = tg.polarity === Polarity.YANG ? '阳' : '阴';
+  const style = CENTER_RUNE_STYLES[tg.element] ?? CENTER_RUNE_STYLES[WuXing.WOOD];
+  const orbPal = ENERGY_ORB_PALETTE[tg.element] ?? ENERGY_ORB_PALETTE[WuXing.WOOD];
+  const isYang = tg.polarity === Polarity.YANG;
+  const pulse = 0.5 + 0.5 * Math.sin(animTick * 0.06);
+  const rot = animTick * 0.004;
+  const outerR = radius * 1.12;
+
   ctx.save();
-  ctx.fillStyle = THEME.deep;
-  ctx.strokeStyle = elemCfg.main;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = THEME.ivory;
-  ctx.font = `bold ${Math.min(22, radius)}px ${THEME.font}`;
+  // 外围光晕：阳干炽暖金辉，阴干沉静冷辉
+  if (typeof ctx.createRadialGradient === 'function') {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const glowR = outerR * (1.38 + 0.06 * pulse);
+    const grad = ctx.createRadialGradient(centerX, centerY, outerR * 0.45, centerX, centerY, glowR);
+    grad.addColorStop(0, isYang ? '#fff5cc' : orbPal.yinRim);
+    grad.addColorStop(0.55, isYang ? orbPal.yang : '#28457a');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.globalAlpha *= isYang ? 0.28 + 0.07 * pulse : 0.16 + 0.04 * pulse;
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, glowR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 五行专属赛璐璐几何阵框
+  ctx.save();
+  ctx.translate(centerX, centerY);
+  ctx.rotate(rot);
+  drawElementRuneFrame(ctx, tg.element, outerR, style, isYang, animTick);
+  ctx.restore();
+
+  // 印记正中：只绘制居中清晰描边的天干单字（甲～癸）
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(tg.name, centerX, centerY - 5);
-  ctx.fillStyle = elemCfg.light;
-  ctx.font = `11px ${THEME.font}`;
-  if (radius >= 22) ctx.fillText(`${elemCfg.name} · ${polarityName}`, centerX, centerY + 14);
+  ctx.lineJoin = 'round';
+  const charFontSize = Math.round(Math.max(15, Math.min(26, radius * 0.92)));
+  ctx.font = `bold ${charFontSize}px ${THEME.font}`;
+  if (typeof ctx.strokeText === 'function') {
+    ctx.strokeStyle = isYang ? 'rgba(24, 16, 8, 0.92)' : 'rgba(6, 10, 22, 0.95)';
+    ctx.lineWidth = 3.4;
+    ctx.strokeText(tg.name, centerX, centerY);
+  }
+  ctx.fillStyle = isYang ? '#fffdf2' : '#d9ecff';
+  ctx.fillText(tg.name, centerX, centerY);
   ctx.restore();
-  void animTick;
 }
 
 /** 绘制受击/吸收到达冲击效果（柔和冲击波涟漪扩散） */

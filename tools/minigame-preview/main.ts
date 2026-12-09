@@ -1,6 +1,7 @@
 /** 仅开发使用的浏览器宿主，直接运行微信小游戏的真实场景与输入分发。 */
 import { GameScene } from '@guiyuan/game/minigame/game-scene.js';
-import { CHARACTER_ATLAS_FRAMES } from '@guiyuan/game/minigame/character-sprite.js';
+import { BATTLE_BG_SIZE } from '@guiyuan/game/minigame/character-atlas-loader.js';
+import { HD_ATLAS_COLUMNS, HD_ATLAS_ROWS } from '@guiyuan/game/minigame/character-sprite.js';
 import { Container } from '@guiyuan/game/minigame/scene/container.js';
 import { InputManager } from '@guiyuan/game/minigame/scene/input-manager.js';
 
@@ -19,16 +20,38 @@ const scene = new GameScene({
   seed: Number.isFinite(querySeed) ? querySeed : 42,
 });
 stage.addChild(scene);
-const characterImage = new Image();
-characterImage.onload = () =>
-  scene.characters.setSpriteAtlas({
-    image: characterImage,
-    width: characterImage.naturalWidth,
-    height: characterImage.naturalHeight,
-    frames: CHARACTER_ATLAS_FRAMES,
+const bgImg = new Image();
+bgImg.onload = () =>
+  scene.setBackgroundImage({
+    image: bgImg,
+    width: bgImg.naturalWidth || BATTLE_BG_SIZE.width,
+    height: bgImg.naturalHeight || BATTLE_BG_SIZE.height,
   });
-characterImage.onerror = () => scene.characters.setSpriteAtlas(null);
-characterImage.src = new URL('../../minigame/assets/characters.png', import.meta.url).href;
+bgImg.onerror = () => scene.setBackgroundImage(null);
+bgImg.src = new URL('../../minigame/assets/battle_bg.jpg', import.meta.url).href;
+for (const [player, file] of [
+  ['P1', 'p1_hd_atlas.png'],
+  ['P2', 'p2_hd_atlas.png'],
+] as const) {
+  const hdImg = new Image();
+  const applyHdAtlas = (): void =>
+    scene.characters.setHdAtlas(player, {
+      image: hdImg,
+      width: hdImg.naturalWidth,
+      height: hdImg.naturalHeight,
+      cellWidth: Math.round(hdImg.naturalWidth / HD_ATLAS_COLUMNS),
+      cellHeight: Math.round(hdImg.naturalHeight / HD_ATLAS_ROWS),
+    });
+  hdImg.onload = () => {
+    if (typeof hdImg.decode === 'function') {
+      hdImg.decode().then(applyHdAtlas, applyHdAtlas);
+    } else {
+      applyHdAtlas();
+    }
+  };
+  hdImg.onerror = () => scene.characters.setHdAtlas(player, null);
+  hdImg.src = new URL(`../../minigame/assets/${file}`, import.meta.url).href;
+}
 stage.onTap = () => scene.handleTap();
 const input = new InputManager(stage);
 
@@ -56,17 +79,28 @@ canvas.addEventListener('pointerdown', (event) => {
   const point = localPoint(event);
   input.handleTouchStart(point.x, point.y);
 });
+canvas.addEventListener('pointermove', (event) => {
+  if (activePointer !== null && event.pointerId !== activePointer) return;
+  const point = localPoint(event);
+  input.handlePointerMove(point.x, point.y);
+});
 canvas.addEventListener('pointerup', (event) => {
   if (event.pointerId !== activePointer) return;
   const point = localPoint(event);
-  input.handleTouchEnd(point.x, point.y);
-  for (const button of scene.actionBar.getButtons()) button.release();
   activePointer = null;
+  input.handleTouchEnd(point.x, point.y);
+  if (event.pointerType !== 'mouse') {
+    input.handlePointerLeave();
+  }
+});
+canvas.addEventListener('pointerleave', () => {
+  if (activePointer !== null) return;
+  input.handlePointerLeave();
 });
 canvas.addEventListener('pointercancel', () => {
-  input.handleTouchEnd(-1, -1);
-  for (const button of scene.actionBar.getButtons()) button.release();
   activePointer = null;
+  input.handleTouchEnd(-1, -1);
+  input.handlePointerLeave();
 });
 canvas.addEventListener('keydown', (event) => {
   if (event.code === 'Space') {

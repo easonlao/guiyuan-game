@@ -70,12 +70,12 @@ describe('ActionBarView: 合法动作排版', () => {
 
     const buttons = view.getButtons();
     // 工作示例：300 宽、2 列、列间距 12 → 单元宽 (300 - 12) / 2 = 144，列心 72 与 228
-    // 按钮高 50（标题行 20 + 副标题行 14 + 上下内边距 16）→ 首行中心 y = 25
-    expect(buttons.map((button) => button.label)).toEqual(['【调息】', '【破】']);
+    // 精炼单行按钮高 46（标题行 22 + 上下内边距 24）→ 首行中心 y = 23
+    expect(buttons.map((button) => button.label)).toEqual(['调息 · 转阴', '破 · 攻土']);
     expect(buttons.map((button) => button.width)).toEqual([144, 144]);
     expect(buttons.map((button) => button.x)).toEqual([72, 228]);
-    expect(buttons.map((button) => button.y)).toEqual([25, 25]);
-    expect(buttons.map((button) => button.height)).toEqual([50, 50]);
+    expect(buttons.map((button) => button.y)).toEqual([23, 23]);
+    expect(buttons.map((button) => button.height)).toEqual([46, 46]);
   });
 });
 
@@ -129,9 +129,13 @@ describe('ActionBarView: 动作派发', () => {
     const executeSpy = vi.spyOn(manager, 'executeAction');
 
     const buttons = view.getButtons();
-    expect(buttons.map((button) => button.label)).toEqual(['【破】', '【强化】', '【强破】']);
-    // 3 个候选、每行 2 个 → 第二行：y = 50 + 10 + 25 = 85
-    expect(buttons.map((button) => button.y)).toEqual([25, 25, 85]);
+    expect(buttons.map((button) => button.label)).toEqual([
+      '破 · 攻土',
+      '强化 · 木→火',
+      '强破 · 攻土',
+    ]);
+    // 3 个候选、每行 2 个 → 第二行：y = 46 + 10 + 23 = 79
+    expect(buttons.map((button) => button.y)).toEqual([23, 23, 79]);
     expect(buttons.map((button) => button.x)).toEqual([72, 228, 72]);
 
     const point = centerOf(view, 1);
@@ -236,17 +240,17 @@ describe('ActionBarView: 重排与生命周期', () => {
     manager.startTurn();
     const view = new ActionBarView({ turnManager: manager, width: 300, maxColumns: 2 });
     view.refresh();
-    expect(view.getButtons().map((button) => button.label)).toEqual(['【调息】', '【破】']);
+    expect(view.getButtons().map((button) => button.label)).toEqual(['调息 · 转阴', '破 · 攻土']);
 
     // 第二次抽中丁（火·阴）：木节点与它无关，只剩低位态【吸纳】
     manager.startTurn();
     view.refresh();
 
-    expect(view.getButtons().map((button) => button.label)).toEqual(['【吸纳】']);
+    expect(view.getButtons().map((button) => button.label)).toEqual(['吸纳 · 火阴']);
     expect(view.children.length).toBe(1);
   });
 
-  it('渲染时逐个画出按钮的标题与副标题', () => {
+  it('渲染时逐个画出按钮的精炼标题', () => {
     const manager = seededManager({ yin: 0, yang: 1 });
     manager.startTurn();
     const view = new ActionBarView({ turnManager: manager, width: 300, maxColumns: 2 });
@@ -255,12 +259,7 @@ describe('ActionBarView: 重排与生命周期', () => {
     const ctx = new RecordingContext();
     view.render(ctx.asContext());
 
-    expect(ctx.texts.map((entry) => entry.text)).toEqual([
-      '【调息】',
-      '转同属阴',
-      '【破】',
-      '克敌土(阴)-1',
-    ]);
+    expect(ctx.texts.map((entry) => entry.text)).toEqual(['调息 · 转阴', '破 · 攻土']);
   });
 
   it('dispose() 后不再跟随核心事件重新投影', () => {

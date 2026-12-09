@@ -21,6 +21,7 @@ export class RecordingContext {
     offset: { x: number; y: number };
   }[] = [];
   private pathPoints: { x: number; y: number }[] = [];
+  private pendingRect: { x: number; y: number; w: number; h: number } | null = null;
   private offset = { x: 0, y: 0 };
   private readonly alphaStack: number[] = [];
   private offsetStack: { x: number; y: number }[] = [];
@@ -100,6 +101,7 @@ export class RecordingContext {
   public beginPath(): void {
     this.calls.push('beginPath');
     this.pathPoints = [];
+    this.pendingRect = null;
   }
   public closePath(): void {
     this.calls.push('closePath');
@@ -128,6 +130,7 @@ export class RecordingContext {
   }
   public rect(_x: number, _y: number, _w: number, _h: number): void {
     this.calls.push('rect');
+    this.pendingRect = { x: _x, y: _y, w: _w, h: _h };
   }
   public roundRect(
     _x: number,
@@ -137,6 +140,7 @@ export class RecordingContext {
     _radii?: number | number[],
   ): void {
     this.calls.push('roundRect');
+    this.pendingRect = { x: _x, y: _y, w: _w, h: _h };
   }
   public moveTo(x: number, y: number): void {
     this.calls.push('moveTo');
@@ -153,6 +157,9 @@ export class RecordingContext {
   }
   public stroke(): void {
     this.calls.push('stroke');
+    if (this.pendingRect !== null) {
+      this.strokedRects.push({ ...this.pendingRect, color: String(this.strokeStyle) });
+    }
     this.paths.push({
       points: [...this.pathPoints],
       color: String(this.strokeStyle),
@@ -162,6 +169,9 @@ export class RecordingContext {
   }
   public fill(): void {
     this.calls.push('fill');
+    if (this.pendingRect !== null) {
+      this.rects.push({ ...this.pendingRect, color: String(this.fillStyle) });
+    }
     this.paths.push({
       points: [...this.pathPoints],
       color: String(this.fillStyle),
@@ -195,6 +205,9 @@ export class RecordingContext {
     this.calls.push('fillText');
     // 字号从 `font` 里粗读：'9px monospace' -> 9；'bold 12px monospace' 读不出数字时按 10 计。
     this.texts.push({ text, x, y, fontSize: Number.parseFloat(this.font) || 10 });
+  }
+  public strokeText(_text: string, _x: number, _y: number): void {
+    this.calls.push('strokeText');
   }
   /** 当前的全局不透明度；setter 把每次赋值记进 `alphas`（画布内部也是属性，测试要能读到赋值轨迹）。 */
   public get globalAlpha(): number {
