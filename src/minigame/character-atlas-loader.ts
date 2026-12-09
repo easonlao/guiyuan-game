@@ -59,6 +59,8 @@ export interface WechatCharacterFileSystem {
     success: () => void;
     fail: (error: unknown) => void;
   }): void;
+  /** 可选：查询缓存文件是否已存在（`wx.getFileSystemManager().access`）；缺失时每次启动照旧重写。 */
+  access?(options: { path: string; success: () => void; fail: (error: unknown) => void }): void;
 }
 
 export interface WechatCharacterImageHost {
@@ -95,7 +97,13 @@ function loadWechatCacheFirstImage(
   onSuccess: (image: WechatCharacterImage, dimensions: LoadedImageDimensions) => void,
   onFailure: () => void,
 ): void {
-  type Phase = 'reading' | 'writing' | 'cache-loading' | 'direct-loading' | 'done';
+  type Phase =
+    | 'checking-cache'
+    | 'reading'
+    | 'writing'
+    | 'cache-loading'
+    | 'direct-loading'
+    | 'done';
   let phase: Phase = 'reading';
   const diagnostic = (
     level: 'warn' | 'error',
@@ -159,10 +167,8 @@ function loadWechatCacheFirstImage(
         });
       }
       onSuccess(image, dimensions);
-      console.log('[Guiyuan] 人物图集加载成功', { path, ...dimensions });
     };
     image.onerror = fail;
-    console.log('[Guiyuan] 开始加载人物图集', path);
     try {
       image.src = path;
     } catch (error) {
@@ -176,56 +182,79 @@ function loadWechatCacheFirstImage(
     return;
   }
   const cachedPath = `${directory.replace(/\/$/, '')}/${cacheName}`;
+
+  const loadCached = (): void => {
+    phase = 'cache-loading';
+    loadImage(cachedPath, 'cache-loading');
+  };
+
+  /** 包内 PNG -> 校验签名 -> 写用户目录缓存 -> 解码缓存；任一步失败都退回直接加载包内资源。 */
+  const prepareCache = (fs: WechatCharacterFileSystem): void => {
+    phase = 'reading';
+    try {
+      fs.readFile({
+        filePath: assetPath,
+        fail: (error) => {
+          if (phase === 'reading') useDirect('文件读取失败，尝试包内路径', assetPath, error);
+        },
+        success: ({ data }) => {
+          if (phase !== 'reading') return;
+          try {
+            if (typeof data === 'string' || !data || typeof data.byteLength !== 'number') {
+              useDirect('文件格式无效，尝试包内路径', assetPath, '读取结果不是二进制 ArrayBuffer');
+              return;
+            }
+            const bytes = new Uint8Array(data);
+            const magic = Array.from(bytes.subarray(0, 8))
+              .map((byte) => byte.toString(16).padStart(2, '0'))
+              .join('');
+            if (bytes.byteLength < 33 || magic !== '89504e470d0a1a0a') {
+              useDirect('文件格式无效，尝试包内路径', assetPath, 'PNG 签名或最小长度检查未通过');
+              return;
+            }
+            phase = 'writing';
+            fs.writeFile({
+              filePath: cachedPath,
+              data,
+              fail: (error) => {
+                if (phase === 'writing') useDirect('缓存写入失败，尝试包内路径', cachedPath, error);
+              },
+              success: () => {
+                if (phase !== 'writing') return;
+                loadCached();
+              },
+            });
+          } catch (error) {
+            if (phase === 'reading' || phase === 'writing')
+              useDirect('缓存准备失败，尝试包内路径', assetPath, error);
+          }
+        },
+      });
+    } catch (error) {
+      if (phase === 'reading') useDirect('文件读取失败，尝试包内路径', assetPath, error);
+    }
+  };
+
   try {
     const fs = host.getFileSystemManager();
-    console.log('[Guiyuan] 开始准备人物图集缓存', assetPath);
-    fs.readFile({
-      filePath: assetPath,
-      fail: (error) => {
-        if (phase === 'reading') useDirect('文件读取失败，尝试包内路径', assetPath, error);
-      },
-      success: ({ data }) => {
-        if (phase !== 'reading') return;
-        try {
-          if (typeof data === 'string' || !data || typeof data.byteLength !== 'number') {
-            useDirect('文件格式无效，尝试包内路径', assetPath, '读取结果不是二进制 ArrayBuffer');
-            return;
-          }
-          const bytes = new Uint8Array(data);
-          const magic = Array.from(bytes.subarray(0, 8))
-            .map((byte) => byte.toString(16).padStart(2, '0'))
-            .join('');
-          console.log('[Guiyuan] 人物图集文件读取成功', {
-            path: assetPath,
-            bytes: bytes.byteLength,
-            magic,
-          });
-          if (bytes.byteLength < 33 || magic !== '89504e470d0a1a0a') {
-            useDirect('文件格式无效，尝试包内路径', assetPath, 'PNG 签名或最小长度检查未通过');
-            return;
-          }
-          phase = 'writing';
-          fs.writeFile({
-            filePath: cachedPath,
-            data,
-            fail: (error) => {
-              if (phase === 'writing') useDirect('缓存写入失败，尝试包内路径', cachedPath, error);
-            },
-            success: () => {
-              if (phase !== 'writing') return;
-              phase = 'cache-loading';
-              console.log('[Guiyuan] 人物图集缓存写入成功', { path: cachedPath });
-              loadImage(cachedPath, 'cache-loading');
-            },
-          });
-        } catch (error) {
-          if (phase === 'reading' || phase === 'writing')
-            useDirect('缓存准备失败，尝试包内路径', assetPath, error);
-        }
-      },
-    });
+    // 缓存已存在就不重写：省掉每次启动的读包、PNG 校验与 1.4MB + 0.84MB 落盘。
+    if (typeof fs.access === 'function') {
+      phase = 'checking-cache';
+      fs.access({
+        path: cachedPath,
+        success: () => {
+          if (phase === 'checking-cache') loadCached();
+        },
+        fail: () => {
+          if (phase === 'checking-cache') prepareCache(fs);
+        },
+      });
+      return;
+    }
+    prepareCache(fs);
   } catch (error) {
-    if (phase === 'reading') useDirect('文件读取失败，尝试包内路径', assetPath, error);
+    if (phase === 'checking-cache' || phase === 'reading')
+      useDirect('缓存准备失败，尝试包内路径', assetPath, error);
   }
 }
 

@@ -226,12 +226,13 @@ describe('Delivered WeChat character loading', () => {
     host.images[1].onload?.();
     host.renderNext();
     expect(host.draws).toHaveLength(2);
-    const successes = host.logs
-      .filter((log) => log.args[0] === '[Guiyuan] 人物图集加载成功')
-      .map((log) => log.args[1]);
-    expect(successes).toEqual([
-      { path: P1_HD_ATLAS_PATH, ...HD_SPECS[0].size, source },
-      { path: P2_HD_ATLAS_PATH, ...HD_SPECS[1].size, source },
+    // 切格尺寸由解析出的图集尺寸决定：P1 1752/6 × 1280/5 = 292×256，P2 1494/6 → 249×256。
+    // 旧实现靠一条调试日志报这件事，日志已删，改看 `drawImage` 的 sw / sh（args[3] / args[4]）。
+    // `packaged` 分支用的是打包声明尺寸（与 PNG 头一致），所以落到同一套切格。
+    const cellSizes = host.draws.map((args) => [args[3], args[4]]);
+    expect(cellSizes).toEqual([
+      [292, 256],
+      [249, 256],
     ]);
     expect(host.logs.filter((log) => log.level === 'warn')).toHaveLength(
       source === 'packaged' ? 2 : 0,
@@ -311,14 +312,10 @@ describe('Delivered WeChat cache-first loading', () => {
     expect(host.logs.filter((log) => log.level === 'error')).toEqual([]);
     expect(host.callbacksBeforeSource).toEqual([true, true]);
     expect(host.images.every((img) => img.onerror === null)).toBe(true);
+    // 读取字节数 / PNG magic / 缓存写入这些调试日志全部不进产物：只在失败时留 warn。
     expect(
-      host.logs
-        .filter((log) => log.args[0] === '[Guiyuan] 人物图集文件读取成功')
-        .map((log) => log.args[1]),
-    ).toEqual([
-      { path: P1_HD_ATLAS_PATH, bytes: p1Png.byteLength, magic: '89504e470d0a1a0a' },
-      { path: P2_HD_ATLAS_PATH, bytes: p2Png.byteLength, magic: '89504e470d0a1a0a' },
-    ]);
+      host.logs.filter((log) => log.level === 'log' && String(log.args[0]).includes('人物图集')),
+    ).toEqual([]);
   });
 
   it('falls back once after a read failure and warns without reporting an error on eventual success', () => {
@@ -559,5 +556,64 @@ describe('Delivered WeChat battle background loading', () => {
     errHost.renderNext();
     expect(errHost.draws.some((args) => args[0] === errHost.bgImages[0])).toBe(false);
     expect(errHost.logs.some(({ level }) => level === 'error')).toBe(false);
+  });
+});
+
+describe('Delivered WeChat cache reuse', () => {
+  it('缓存命中就跳过重写：不读包、不落盘，直接解码用户目录里的缓存', () => {
+    const reads: string[] = [];
+    const writes: string[] = [];
+    const checked: string[] = [];
+    const fs: WechatCharacterFileSystem = {
+      access: (options) => {
+        checked.push(options.path);
+        options.success();
+      },
+      readFile: (options) => {
+        reads.push(options.filePath);
+      },
+      writeFile: (options) => {
+        writes.push(options.filePath);
+      },
+    };
+    const host = startWechat(sizeFor, { fs, userDataPath: '/wx-data/' });
+    // 每次启动无条件重写 1.4MB + 0.84MB 的旧行为就是这些计数不为空。
+    expect(checked).toEqual(['/wx-data/guiyuan-p1-hd.png', '/wx-data/guiyuan-p2-hd.png']);
+    expect(reads).toEqual([]);
+    expect(writes).toEqual([]);
+    expect(host.images.map((image) => image.src)).toEqual([
+      '/wx-data/guiyuan-p1-hd.png',
+      '/wx-data/guiyuan-p2-hd.png',
+    ]);
+    host.images[0].onload?.();
+    host.images[1].onload?.();
+    host.renderNext();
+    expect(host.draws).toHaveLength(2);
+    expect(host.logs.filter((log) => log.level !== 'log')).toEqual([]);
+  });
+
+  it('缓存缺失时照旧读包并只写一次缓存', () => {
+    const reads: string[] = [];
+    const writes: string[] = [];
+    const fs: WechatCharacterFileSystem = {
+      access: (options) => options.fail({ errMsg: 'access:fail no such file' }),
+      readFile: (options) => {
+        reads.push(options.filePath);
+        options.success({ data: pngDataFor(options.filePath) });
+      },
+      writeFile: (options) => {
+        writes.push(options.filePath);
+        options.success();
+      },
+    };
+    const host = startWechat(sizeFor, { fs, userDataPath: '/wx-data', autoCacheLoad: true });
+    host.renderNext();
+    expect(reads).toEqual([P1_HD_ATLAS_PATH, P2_HD_ATLAS_PATH]);
+    expect(writes).toEqual(['/wx-data/guiyuan-p1-hd.png', '/wx-data/guiyuan-p2-hd.png']);
+    expect(host.images.map((image) => image.src)).toEqual([
+      '/wx-data/guiyuan-p1-hd.png',
+      '/wx-data/guiyuan-p2-hd.png',
+    ]);
+    expect(host.logs.filter((log) => log.level === 'error')).toEqual([]);
   });
 });
