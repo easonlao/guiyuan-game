@@ -2122,6 +2122,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       __publicField(this, "hitArea", null);
       __publicField(this, "onTouchStart");
       __publicField(this, "onTouchEnd");
+      /** 触摸被系统收回（来电 / 切后台 / 手势取消）时触发：只用来复位按压态，不得当作点击。 */
+      __publicField(this, "onTouchCancel");
       __publicField(this, "onTap");
       __publicField(this, "onHoverEnter");
       __publicField(this, "onHoverLeave");
@@ -2272,6 +2274,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       this.applySize();
       this.onTouchStart = () => this.press();
       this.onTouchEnd = () => this.release();
+      this.onTouchCancel = () => this.release();
       this.onHoverEnter = () => this.enterHover();
       this.onHoverLeave = () => this.leaveHover();
       this.onTap = () => {
@@ -3249,13 +3252,13 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         ctx.save();
         if (typeof ctx.createRadialGradient === "function") {
           const grad = ctx.createRadialGradient(center.x, center.y, 0, center.x, center.y, radius);
-          grad.addColorStop(0, withAlpha(auraColor, 0.14));
-          grad.addColorStop(0.52, withAlpha(auraColor, 0.055));
-          grad.addColorStop(0.84, withAlpha(THEME.deep, 0.025));
-          grad.addColorStop(1, withAlpha(THEME.deep, 0));
+          grad.addColorStop(0, withAlpha$1(auraColor, 0.14));
+          grad.addColorStop(0.52, withAlpha$1(auraColor, 0.055));
+          grad.addColorStop(0.84, withAlpha$1(THEME.deep, 0.025));
+          grad.addColorStop(1, withAlpha$1(THEME.deep, 0));
           ctx.fillStyle = grad;
         } else {
-          ctx.fillStyle = withAlpha(auraColor, 0.08);
+          ctx.fillStyle = withAlpha$1(auraColor, 0.08);
         }
         ctx.beginPath();
         ctx.arc(center.x, center.y, radius, 0, Math.PI * 2);
@@ -3402,7 +3405,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       if (to <= from) return;
       const steps = 24;
       ctx.save();
-      ctx.strokeStyle = withAlpha(PREVIEW_ARROW_INK, PREVIEW_ARROW_ALPHA);
+      ctx.strokeStyle = withAlpha$1(PREVIEW_ARROW_INK, PREVIEW_ARROW_ALPHA);
       ctx.lineWidth = width;
       ctx.lineCap = "round";
       ctx.beginPath();
@@ -3441,15 +3444,15 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       ctx.globalCompositeOperation = "lighter";
       if (typeof ctx.createRadialGradient === "function") {
         const glow = ctx.createRadialGradient(cx, cy, targetSeal * 0.45, cx, cy, haloRadius);
-        glow.addColorStop(0, withAlpha(THEME.candidateLit, 0.36 * (0.65 + 0.35 * wave)));
-        glow.addColorStop(0.55, withAlpha(THEME.candidate, 0.2 * (0.65 + 0.35 * wave)));
-        glow.addColorStop(1, withAlpha(THEME.candidate, 0));
+        glow.addColorStop(0, withAlpha$1(THEME.candidateLit, 0.36 * (0.65 + 0.35 * wave)));
+        glow.addColorStop(0.55, withAlpha$1(THEME.candidate, 0.2 * (0.65 + 0.35 * wave)));
+        glow.addColorStop(1, withAlpha$1(THEME.candidate, 0));
         ctx.fillStyle = glow;
         ctx.beginPath();
         ctx.arc(cx, cy, haloRadius, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.strokeStyle = withAlpha(THEME.candidateLit, 0.45 + 0.25 * wave);
+      ctx.strokeStyle = withAlpha$1(THEME.candidateLit, 0.45 + 0.25 * wave);
       ctx.lineWidth = Math.max(1.1, targetSeal * 0.06);
       ctx.beginPath();
       ctx.arc(cx, cy, targetSeal * (1.06 + 0.1 * wave), 0, Math.PI * 2);
@@ -3580,7 +3583,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       };
       ctx.save();
       ctx.lineCap = "round";
-      ctx.strokeStyle = withAlpha(THEME.candidateDeep, 0.4);
+      ctx.strokeStyle = withAlpha$1(THEME.candidateDeep, 0.4);
       ctx.lineWidth = width;
       for (let index = 0; index < samples; index += 1) {
         const a = pointAt(index / samples);
@@ -3597,7 +3600,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         const a = pointAt(s0);
         const b = pointAt((index + 1) / samples);
         const falloff = 1 - behind / PREVIEW_CONVERT_TAIL_RATIO;
-        ctx.strokeStyle = withAlpha(THEME.candidateLit, falloff ** 1.5 * 0.95);
+        ctx.strokeStyle = withAlpha$1(THEME.candidateLit, falloff ** 1.5 * 0.95);
         ctx.lineWidth = width * (0.6 + falloff);
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
@@ -3614,9 +3617,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         headPoint.y,
         headRadius
       );
-      glow.addColorStop(0, withAlpha("#ffffff", 0.95));
-      glow.addColorStop(0.5, withAlpha(THEME.candidateLit, 0.55));
-      glow.addColorStop(1, withAlpha(THEME.candidate, 0));
+      glow.addColorStop(0, withAlpha$1("#ffffff", 0.95));
+      glow.addColorStop(0.5, withAlpha$1(THEME.candidateLit, 0.55));
+      glow.addColorStop(1, withAlpha$1(THEME.candidate, 0));
       ctx.fillStyle = glow;
       ctx.beginPath();
       ctx.arc(headPoint.x, headPoint.y, headRadius, 0, Math.PI * 2);
@@ -3675,12 +3678,12 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     ctx.globalCompositeOperation = "lighter";
     if (typeof ctx.createRadialGradient === "function") {
       const grad = ctx.createRadialGradient(focusX, focusY, sealSize * 0.35, x, y, outer);
-      grad.addColorStop(0, withAlpha(GUIYI_RING_INK.light, 0.44));
-      grad.addColorStop(0.58, withAlpha(GUIYI_RING_INK.main, 0.24));
-      grad.addColorStop(1, withAlpha(GUIYI_RING_INK.main, 0));
+      grad.addColorStop(0, withAlpha$1(GUIYI_RING_INK.light, 0.44));
+      grad.addColorStop(0.58, withAlpha$1(GUIYI_RING_INK.main, 0.24));
+      grad.addColorStop(1, withAlpha$1(GUIYI_RING_INK.main, 0));
       ctx.fillStyle = grad;
     } else {
-      ctx.fillStyle = withAlpha(GUIYI_RING_INK.main, 0.24);
+      ctx.fillStyle = withAlpha$1(GUIYI_RING_INK.main, 0.24);
     }
     ctx.beginPath();
     ctx.arc(x, y, outer, 0, Math.PI * 2);
@@ -3694,10 +3697,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
     const grad = ctx.createRadialGradient(x + offsetX, y + offsetY, sealSize * 0.78, x, y, outer);
-    grad.addColorStop(0, withAlpha(ink.light, 0));
-    grad.addColorStop(0.4, withAlpha(ink.light, 0.5 * strength));
-    grad.addColorStop(0.75, withAlpha(ink.main, 0.22 * strength));
-    grad.addColorStop(1, withAlpha(ink.main, 0));
+    grad.addColorStop(0, withAlpha$1(ink.light, 0));
+    grad.addColorStop(0.4, withAlpha$1(ink.light, 0.5 * strength));
+    grad.addColorStop(0.75, withAlpha$1(ink.main, 0.22 * strength));
+    grad.addColorStop(1, withAlpha$1(ink.main, 0));
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(x, y, outer, 0, Math.PI * 2);
@@ -3716,9 +3719,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       const thickness = sealSize * KANGJI_RIPPLE_THICKNESS * (1 - progress * 0.3);
       const outer = radius + thickness;
       const grad = ctx.createRadialGradient(x, y, Math.max(0.1, radius - thickness), x, y, outer);
-      grad.addColorStop(0, withAlpha(ink.main, 0));
-      grad.addColorStop(0.5, withAlpha(ink.light, alpha));
-      grad.addColorStop(1, withAlpha(ink.main, 0));
+      grad.addColorStop(0, withAlpha$1(ink.main, 0));
+      grad.addColorStop(0.5, withAlpha$1(ink.light, alpha));
+      grad.addColorStop(1, withAlpha$1(ink.main, 0));
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(x, y, outer, 0, Math.PI * 2);
@@ -3726,7 +3729,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
     ctx.restore();
   }
-  function withAlpha(hex, alpha) {
+  function withAlpha$1(hex, alpha) {
     const value = Number.parseInt(hex.slice(1), 16);
     const red = value >> 16 & 255;
     const green = value >> 8 & 255;
@@ -3782,7 +3785,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
     g.addColorStop(0, "#ffffff");
     g.addColorStop(0.24, color);
-    g.addColorStop(0.58, withAlpha(color, 0.27));
+    g.addColorStop(0.58, withAlpha$1(color, 0.27));
     g.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -3954,13 +3957,13 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     if (typeof ctx.createRadialGradient === "function") {
       const g = ctx.createRadialGradient(0, eyeY, radius * 0.06, 0, 0, radius * 1.15);
       if (lv === 1) {
-        g.addColorStop(0, withAlpha(baseColor, isYin ? 0.88 : 0.47));
-        g.addColorStop(0.65, isYin ? withAlpha(rimColor, 0.38) : withAlpha(baseColor, 0.18));
+        g.addColorStop(0, withAlpha$1(baseColor, isYin ? 0.88 : 0.47));
+        g.addColorStop(0.65, isYin ? withAlpha$1(rimColor, 0.38) : withAlpha$1(baseColor, 0.18));
         g.addColorStop(1, "rgba(0,0,0,0)");
       } else {
-        g.addColorStop(0, withAlpha(isYin ? rimColor : baseColor, isYin ? 0.67 : 0.62));
-        g.addColorStop(0.55, withAlpha(baseColor, isYin ? 0.47 : 0.38));
-        g.addColorStop(1, withAlpha(rimColor, 0.13));
+        g.addColorStop(0, withAlpha$1(isYin ? rimColor : baseColor, isYin ? 0.67 : 0.62));
+        g.addColorStop(0.55, withAlpha$1(baseColor, isYin ? 0.47 : 0.38));
+        g.addColorStop(1, withAlpha$1(rimColor, 0.13));
       }
       ctx.fillStyle = g;
     } else {
@@ -4074,7 +4077,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       ctx.strokeStyle = "rgba(14, 20, 36, 0.82)";
       ctx.lineWidth = Math.max(1.3, radius * 0.065);
       ctx.stroke();
-      ctx.strokeStyle = withAlpha(pal.glow, 0.52);
+      ctx.strokeStyle = withAlpha$1(pal.glow, 0.52);
       ctx.lineWidth = Math.max(0.8, radius * 0.03);
       ctx.stroke();
       ctx.restore();
@@ -4139,9 +4142,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         0,
         glowOuter
       );
-      glow.addColorStop(0, withAlpha(polarityGlow, 0.2 + 0.12 * wave));
-      glow.addColorStop(0.55, withAlpha(palette.light, 0.12 + 0.08 * wave));
-      glow.addColorStop(1, withAlpha(palette.main, 0));
+      glow.addColorStop(0, withAlpha$1(polarityGlow, 0.2 + 0.12 * wave));
+      glow.addColorStop(0.55, withAlpha$1(palette.light, 0.12 + 0.08 * wave));
+      glow.addColorStop(1, withAlpha$1(palette.main, 0));
       ctx.fillStyle = glow;
       ctx.beginPath();
       ctx.arc(0, 0, glowOuter, 0, Math.PI * 2);
@@ -4150,10 +4153,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
     traceYinFishLocal(ctx, sealSize);
     ctx.lineJoin = "round";
-    ctx.strokeStyle = withAlpha(palette.light, 0.34 + 0.18 * wave);
+    ctx.strokeStyle = withAlpha$1(palette.light, 0.34 + 0.18 * wave);
     ctx.lineWidth = Math.max(2, sealSize * 0.11);
     ctx.stroke();
-    ctx.strokeStyle = withAlpha(polarityGlow, 0.62 + 0.3 * wave);
+    ctx.strokeStyle = withAlpha$1(polarityGlow, 0.62 + 0.3 * wave);
     ctx.lineWidth = Math.max(1.1, sealSize * 0.048);
     ctx.stroke();
     const flowProgress = (clock * 0.75 + (yin ? 0 : 0.5)) % 1;
@@ -4161,7 +4164,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     const flowCenter = -Math.PI / 2 - Math.PI * (0.16 + 0.68 * flowProgress);
     ctx.beginPath();
     ctx.arc(0, 0, sealSize, flowCenter + flowSpan * 0.5, flowCenter - flowSpan * 0.5, true);
-    ctx.strokeStyle = withAlpha("#ffffff", 0.45 + 0.35 * wave);
+    ctx.strokeStyle = withAlpha$1("#ffffff", 0.45 + 0.35 * wave);
     ctx.lineWidth = Math.max(1.2, sealSize * 0.055);
     ctx.lineCap = "round";
     ctx.stroke();
@@ -4874,6 +4877,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       __publicField(this, "_compact");
       __publicField(this, "_formations");
       __publicField(this, "_interleavedWithBoard", false);
+      /** 已上报图集加载失败的阵营：只有真失败才告警，解码中的正常空窗期不算失败。 */
+      __publicField(this, "_hdAtlasFailed", /* @__PURE__ */ new Set());
+      /** 已为哪些阵营打过占位告警：这个分支每帧都跑，逐帧告警会直接刷爆小游戏日志。 */
+      __publicField(this, "_placeholderWarned", /* @__PURE__ */ new Set());
       __publicField(this, "_round", 0);
       __publicField(this, "_maxRounds", 0);
       __publicField(this, "_currentPlayer", null);
@@ -5029,8 +5036,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     setHdAtlas(player, atlas) {
       if (atlas !== null && Number.isFinite(atlas.width) && Number.isFinite(atlas.height) && atlas.width > 0 && atlas.height > 0) {
         this._hdAtlases[player] = atlas;
+        this._hdAtlasFailed.delete(player);
       } else {
         delete this._hdAtlases[player];
+        this._hdAtlasFailed.add(player);
       }
     }
     /** Hosts inject the decoded image only after loading has completed. */
@@ -5634,9 +5643,6 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     }
     drawCharacterAtFormation(ctx, player) {
       const hdAtlas = this._hdAtlases[player];
-      if (hdAtlas === void 0 && this._spriteAtlas === null) {
-        return;
-      }
       const frame = this.getCharacterFrame(player);
       const expression = this._expressions[player];
       const hurtFlash = this.getHurtFlash(player);
@@ -5719,6 +5725,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
             frame.height,
             combinedMotion
           );
+        } else {
+          this.drawCharacterPlaceholder(ctx, player, frame, pose, combinedMotion);
         }
         ctx.restore();
       };
@@ -5767,6 +5775,51 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         this.drawBubble(ctx, frame, bubble.text);
       }
       ctx.restore();
+    }
+    /**
+     * 图集不可用时的占位剪影（头 + 身体轮廓 + 阵营配色）：站位锚点与正常立绘共用
+     * 同一个 `CharacterFrameRect`，让人能看出「这里有一个角色，只是资源没加载出来」。
+     * 不允许新增图片资源，全部走 Canvas 绘图 API。
+     */
+    drawCharacterPlaceholder(ctx, player, frame, pose, motion) {
+      if (this._hdAtlasFailed.has(player) && !this._placeholderWarned.has(player)) {
+        this._placeholderWarned.add(player);
+        console.warn("[Guiyuan] 人物图集不可用，改用占位剪影", { player });
+      }
+      const accent = player === "P1" ? P1_COLOR : P2_COLOR;
+      const fill = withAlpha(accent, 0.3);
+      const rim = withAlpha(accent, 0.82);
+      const breathe = 1 + Math.sin(this._tick * 2.1) * 0.012;
+      const lean = pose === "attack" || pose === "burst" || pose === "cast" ? 0.03 : 0;
+      const height = frame.height * breathe;
+      const centerX = frame.centerX + (motion?.x ?? 0) + frame.width * lean;
+      const top = frame.y + frame.height - height + (motion?.y ?? 0);
+      const footY = top + height;
+      const headRadius = height * 0.085;
+      const headCenterY = top + headRadius * 1.25;
+      const shoulderY = headCenterY + headRadius * 1.2;
+      const hipY = top + height * 0.6;
+      const shoulderHalf = height * 0.125;
+      const hipHalf = height * 0.095;
+      ctx.strokeStyle = rim;
+      ctx.fillStyle = fill;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(centerX, headCenterY, headRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(centerX - shoulderHalf, shoulderY);
+      ctx.lineTo(centerX + shoulderHalf, shoulderY);
+      ctx.lineTo(centerX + hipHalf, hipY);
+      ctx.lineTo(centerX - hipHalf, hipY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      const legWidth = height * 0.06;
+      const legGap = height * 0.018;
+      ctx.fillRect(centerX - legGap - legWidth, hipY, legWidth, footY - hipY);
+      ctx.fillRect(centerX + legGap, hipY, legWidth, footY - hipY);
     }
     /** 气泡：挂在阵心角色头顶上方，限宽在视口内。 */
     drawBubble(ctx, frame, text) {
@@ -5862,6 +5915,14 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       chars.pop();
     }
     return `${chars.join("")}…`;
+  }
+  function withAlpha(color, alpha) {
+    const hex = /^#([0-9a-f]{6})$/i.exec(color);
+    if (hex === null) {
+      return color;
+    }
+    const value = Number.parseInt(hex[1], 16);
+    return `rgba(${value >> 16 & 255}, ${value >> 8 & 255}, ${value & 255}, ${alpha})`;
   }
   const ACTION_RESULT_COLLAPSED_HEIGHT = 32;
   const RESULT_FONT_SIZE = 12;
@@ -8684,10 +8745,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           });
         }
         onSuccess(image, dimensions);
-        console.log("[Guiyuan] 人物图集加载成功", { path, ...dimensions });
       };
       image.onerror = fail;
-      console.log("[Guiyuan] 开始加载人物图集", path);
       try {
         image.src = path;
       } catch (error) {
@@ -8700,54 +8759,72 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       return;
     }
     const cachedPath = `${directory.replace(/\/$/, "")}/${cacheName}`;
+    const loadCached = () => {
+      phase = "cache-loading";
+      loadImage(cachedPath, "cache-loading");
+    };
+    const prepareCache = (fs) => {
+      phase = "reading";
+      try {
+        fs.readFile({
+          filePath: assetPath,
+          fail: (error) => {
+            if (phase === "reading") useDirect("文件读取失败，尝试包内路径", assetPath, error);
+          },
+          success: ({ data }) => {
+            if (phase !== "reading") return;
+            try {
+              if (typeof data === "string" || !data || typeof data.byteLength !== "number") {
+                useDirect("文件格式无效，尝试包内路径", assetPath, "读取结果不是二进制 ArrayBuffer");
+                return;
+              }
+              const bytes = new Uint8Array(data);
+              const magic = Array.from(bytes.subarray(0, 8)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+              if (bytes.byteLength < 33 || magic !== "89504e470d0a1a0a") {
+                useDirect("文件格式无效，尝试包内路径", assetPath, "PNG 签名或最小长度检查未通过");
+                return;
+              }
+              phase = "writing";
+              fs.writeFile({
+                filePath: cachedPath,
+                data,
+                fail: (error) => {
+                  if (phase === "writing") useDirect("缓存写入失败，尝试包内路径", cachedPath, error);
+                },
+                success: () => {
+                  if (phase !== "writing") return;
+                  loadCached();
+                }
+              });
+            } catch (error) {
+              if (phase === "reading" || phase === "writing")
+                useDirect("缓存准备失败，尝试包内路径", assetPath, error);
+            }
+          }
+        });
+      } catch (error) {
+        if (phase === "reading") useDirect("文件读取失败，尝试包内路径", assetPath, error);
+      }
+    };
     try {
       const fs = host.getFileSystemManager();
-      console.log("[Guiyuan] 开始准备人物图集缓存", assetPath);
-      fs.readFile({
-        filePath: assetPath,
-        fail: (error) => {
-          if (phase === "reading") useDirect("文件读取失败，尝试包内路径", assetPath, error);
-        },
-        success: ({ data }) => {
-          if (phase !== "reading") return;
-          try {
-            if (typeof data === "string" || !data || typeof data.byteLength !== "number") {
-              useDirect("文件格式无效，尝试包内路径", assetPath, "读取结果不是二进制 ArrayBuffer");
-              return;
-            }
-            const bytes = new Uint8Array(data);
-            const magic = Array.from(bytes.subarray(0, 8)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
-            console.log("[Guiyuan] 人物图集文件读取成功", {
-              path: assetPath,
-              bytes: bytes.byteLength,
-              magic
-            });
-            if (bytes.byteLength < 33 || magic !== "89504e470d0a1a0a") {
-              useDirect("文件格式无效，尝试包内路径", assetPath, "PNG 签名或最小长度检查未通过");
-              return;
-            }
-            phase = "writing";
-            fs.writeFile({
-              filePath: cachedPath,
-              data,
-              fail: (error) => {
-                if (phase === "writing") useDirect("缓存写入失败，尝试包内路径", cachedPath, error);
-              },
-              success: () => {
-                if (phase !== "writing") return;
-                phase = "cache-loading";
-                console.log("[Guiyuan] 人物图集缓存写入成功", { path: cachedPath });
-                loadImage(cachedPath, "cache-loading");
-              }
-            });
-          } catch (error) {
-            if (phase === "reading" || phase === "writing")
-              useDirect("缓存准备失败，尝试包内路径", assetPath, error);
+      if (typeof fs.access === "function") {
+        phase = "checking-cache";
+        fs.access({
+          path: cachedPath,
+          success: () => {
+            if (phase === "checking-cache") loadCached();
+          },
+          fail: () => {
+            if (phase === "checking-cache") prepareCache(fs);
           }
-        }
-      });
+        });
+        return;
+      }
+      prepareCache(fs);
     } catch (error) {
-      if (phase === "reading") useDirect("文件读取失败，尝试包内路径", assetPath, error);
+      if (phase === "checking-cache" || phase === "reading")
+        useDirect("缓存准备失败，尝试包内路径", assetPath, error);
     }
   }
   function loadWechatHdAtlas(host, assetPath, cacheName, fallbackSize, onLoaded) {
@@ -8843,6 +8920,21 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         pressed.onTap?.(screenX, screenY);
       }
     }
+    /**
+     * 触摸被系统收回（来电 / 切后台 / 手势被系统接管）：只复位按压态，**不**当作抬起也不发 `onTap`。
+     * 复位整棵子树而不是只复位按下节点：丢事件时按压态可能已经与 `pressedNode` 不一致。
+     */
+    handleTouchCancel() {
+      this.pressedNode = null;
+      this.cancelPressed(this.stage);
+    }
+    /** 递归通知子树里的节点取消按压（`Button` 借此复位 `_pressed` 与按压缩放）。 */
+    cancelPressed(node) {
+      node.onTouchCancel?.();
+      for (const child of node.children) {
+        this.cancelPressed(child);
+      }
+    }
     /** 鼠标/指针移动：同一节点内移动不重复触发，避免悬停高亮闪烁；按住期间不切换悬停目标。 */
     handlePointerMove(screenX, screenY) {
       if (this.pressedNode !== null) {
@@ -8880,6 +8972,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           this.handleTouchEnd(point.x, point.y);
         }
       });
+      if (typeof source.onTouchCancel === "function") {
+        source.onTouchCancel(() => this.handleTouchCancel());
+      }
     }
   }
   function firstTouch(event, preferChanged) {
