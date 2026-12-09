@@ -10,7 +10,7 @@ import { TurnManager } from '../../src/core/logic/TurnManager.js';
 import { EventBus } from '../../src/core/logic/EventBus.js';
 import { boardWith, gameStateWith } from '../../tools/BoardFixture.js';
 
-describe('TingPai Detection & 30-Round Advancement Model', () => {
+describe('TingPai Detection & Round Advancement Model', () => {
   describe('1. 盘面听牌检测算法 (countLightedSides & isBoardTingPai)', () => {
     it('countLightedSides accurately counts sides with level >= 1', () => {
       const emptyBoard = boardWith();
@@ -29,10 +29,10 @@ describe('TingPai Detection & 30-Round Advancement Model', () => {
       expect(countLightedSides(boardKangJi)).toBe(2);
       expect(countUnlightedSides(boardKangJi)).toBe(8);
 
-      // Damage (-1) does not count as lighted (< 1)
-      const boardDamage = boardWith({ [WuXing.WOOD]: { yin: -1, yang: 1 } });
-      expect(countLightedSides(boardDamage)).toBe(1);
-      expect(countUnlightedSides(boardDamage)).toBe(9);
+      // 最低档就是虚空 0（道损档已取消），同样不计入点亮
+      const boardVoid = boardWith({ [WuXing.WOOD]: { yin: 0, yang: 1 } });
+      expect(countLightedSides(boardVoid)).toBe(1);
+      expect(countUnlightedSides(boardVoid)).toBe(9);
     });
 
     it('isBoardTingPai boundary conditions (7 sides -> false, 8 sides -> false, 9 sides -> true, 10 sides -> false/GuiYuan)', () => {
@@ -76,35 +76,33 @@ describe('TingPai Detection & 30-Round Advancement Model', () => {
       expect(isBoardTingPai(board10)).toBe(false);
     });
 
-    it('isBoardTingPai correctly handles damage (-1) sides as unlighted', () => {
-      // 8 sides lighted, 1 void (0), 1 damaged (-1) -> unlighted = 2 sides -> NOT TingPai
-      const boardWith2DamageOrVoid = boardWith({
+    it('isBoardTingPai correctly counts void (0) sides as unlighted', () => {
+      // 8 sides lighted, 2 void (0) -> unlighted = 2 sides -> NOT TingPai
+      const boardWith2Void = boardWith({
         [WuXing.WOOD]: { yin: 1, yang: 1 },
         [WuXing.FIRE]: { yin: 1, yang: 1 },
         [WuXing.EARTH]: { yin: 1, yang: 1 },
         [WuXing.METAL]: { yin: 1, yang: 1 },
-        [WuXing.WATER]: { yin: -1, yang: 0 },
+        [WuXing.WATER]: { yin: 0, yang: 0 },
       });
-      expect(countLightedSides(boardWith2DamageOrVoid)).toBe(8);
-      expect(countUnlightedSides(boardWith2DamageOrVoid)).toBe(2);
-      expect(isBoardTingPai(boardWith2DamageOrVoid)).toBe(false);
+      expect(countLightedSides(boardWith2Void)).toBe(8);
+      expect(countUnlightedSides(boardWith2Void)).toBe(2);
+      expect(isBoardTingPai(boardWith2Void)).toBe(false);
 
-      // 9 sides lighted, 1 damaged (-1) -> unlighted = 1 side -> TingPai!
-      const boardWith1Damage = boardWith({
-        ...boardWith2DamageOrVoid,
-        [WuXing.WATER]: { yin: -1, yang: 1 },
+      // 9 sides lighted, 1 void (0) -> unlighted = 1 side -> TingPai!
+      const boardWith1Void = boardWith({
+        ...boardWith2Void,
+        [WuXing.WATER]: { yin: 0, yang: 1 },
       });
-      expect(countLightedSides(boardWith1Damage)).toBe(9);
-      expect(countUnlightedSides(boardWith1Damage)).toBe(1);
-      expect(isBoardTingPai(boardWith1Damage)).toBe(true);
+      expect(countLightedSides(boardWith1Void)).toBe(9);
+      expect(countUnlightedSides(boardWith1Void)).toBe(1);
+      expect(isBoardTingPai(boardWith1Void)).toBe(true);
 
-      // 7 sides lighted, 2 void (0), 1 damaged (-1) -> unlighted = 3 sides -> NOT TingPai
+      // 7 sides lighted, 3 void (0) -> unlighted = 3 sides -> NOT TingPai
       const boardNotTing = boardWith({
-        [WuXing.WOOD]: { yin: 1, yang: 1 },
-        [WuXing.FIRE]: { yin: 1, yang: 1 },
-        [WuXing.EARTH]: { yin: 1, yang: 1 },
+        ...boardWith2Void,
         [WuXing.METAL]: { yin: 1, yang: 0 },
-        [WuXing.WATER]: { yin: -1, yang: 0 },
+        [WuXing.WATER]: { yin: 0, yang: 0 },
       });
       expect(countLightedSides(boardNotTing)).toBe(7);
       expect(countUnlightedSides(boardNotTing)).toBe(3);
@@ -112,12 +110,12 @@ describe('TingPai Detection & 30-Round Advancement Model', () => {
     });
   });
 
-  describe('2. 30 大回合推进模型 (30-Round Lifecycle Model)', () => {
+  describe('2. 回合推进模型 (Round Lifecycle Model)', () => {
     const resolver = new ActionResolver();
 
-    it('defaults maxRounds to 30 in createInitialGameState', () => {
+    it('defaults maxRounds to 80 (the fallback round) in createInitialGameState', () => {
       const state = gameStateWith();
-      expect(state.maxRounds).toBe(30);
+      expect(state.maxRounds).toBe(80);
       expect(state.round).toBe(1);
       expect(state.currentPlayer).toBe('P1');
     });
@@ -201,8 +199,8 @@ describe('TingPai Detection & 30-Round Advancement Model', () => {
       expect(resP2Burst.nextState.currentPlayer).toBe('P2');
     });
 
-    it('P1 action on final round (round 30) does NOT trigger MAX_ROUNDS game over, allowing P2 to act', () => {
-      const state = gameStateWith({ maxRounds: 30, round: 30, currentPlayer: 'P1' });
+    it('P1 action on the fallback round (round 80) does NOT trigger ROUND_LIMIT game over, allowing P2 to act', () => {
+      const state = gameStateWith({ round: 80, currentPlayer: 'P1' });
 
       const resP1 = resolver.resolve(state, {
         actionType: ActionType.AUTO,
@@ -213,16 +211,16 @@ describe('TingPai Detection & 30-Round Advancement Model', () => {
 
       expect(resP1.success).toBe(true);
       expect(resP1.nextState.isGameOver).toBe(false);
-      expect(resP1.nextState.round).toBe(30);
+      expect(resP1.nextState.round).toBe(80);
       expect(resP1.nextState.currentPlayer).toBe('P2');
     });
 
-    it('P2 action on final round (round 30) triggers MAX_ROUNDS game over with damage penalty and tie-break', () => {
+    it('P2 action on the fallback round (round 80) triggers ROUND_LIMIT game over, settled by HP', () => {
+      // 先手 2 血、后手 5 血：兜底结算比剩余血量，后手胜
       const state = gameStateWith({
-        maxRounds: 30,
-        round: 30,
+        round: 80,
         currentPlayer: 'P2',
-        score: { P1: 200, P2: 100 },
+        hp: { P1: 2, P2: 5 },
       });
 
       const resP2 = resolver.resolve(state, {
@@ -234,8 +232,25 @@ describe('TingPai Detection & 30-Round Advancement Model', () => {
 
       expect(resP2.success).toBe(true);
       expect(resP2.nextState.isGameOver).toBe(true);
-      expect(resP2.nextState.endReason).toBe('MAX_ROUNDS');
-      expect(resP2.nextState.round).toBe(30);
+      expect(resP2.nextState.endReason).toBe('ROUND_LIMIT');
+      expect(resP2.nextState.winner).toBe('P2');
+      expect(resP2.nextState.round).toBe(80);
+    });
+
+    it('does not end the game after the round closes when the fallback round is not reached', () => {
+      // 血量版平时无回合上限：第 30 回合闭合后对局继续
+      const state = gameStateWith({ round: 30, currentPlayer: 'P2' });
+
+      const resP2 = resolver.resolve(state, {
+        actionType: ActionType.AUTO,
+        player: 'P2',
+        element: WuXing.EARTH,
+        polarity: Polarity.YANG,
+      });
+
+      expect(resP2.success).toBe(true);
+      expect(resP2.nextState.isGameOver).toBe(false);
+      expect(resP2.nextState.round).toBe(31);
     });
 
     it('TurnManager drives through a complete 2-round match with 4 normal steps (P1, P2, P1, P2)', () => {
@@ -270,7 +285,7 @@ describe('TingPai Detection & 30-Round Advancement Model', () => {
       const res4 = manager.step();
       expect(res4.success).toBe(true);
       expect(manager.getState().isGameOver).toBe(true);
-      expect(manager.getState().endReason).toBe('MAX_ROUNDS');
+      expect(manager.getState().endReason).toBe('ROUND_LIMIT');
       expect(manager.getState().round).toBe(2);
     });
   });

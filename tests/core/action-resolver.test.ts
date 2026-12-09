@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ActionType, WuXing, Polarity } from '../../src/core/types/index.js';
+import { ActionType, WuXing, Polarity, type BoardState } from '../../src/core/types/index.js';
 import { createInitialGameState } from '../../src/core/logic/State.js';
 import { ActionResolver } from '../../src/core/logic/ActionResolver.js';
 
@@ -17,7 +17,8 @@ describe('ActionResolver (Pure Immutable Calculations)', () => {
 
     expect(result.success).toBe(true);
     expect(result.nextState.players.P1.board[WuXing.WOOD].yang).toBe(1);
-    expect(result.nextState.players.P1.score).toBeGreaterThan(0);
+    // 吸纳不改变血量
+    expect(result.nextState.players.P1.hp).toBe(6);
     expect(result.nextState.currentPlayer).toBe('P2');
     expect(result.nextState.round).toBe(1);
     // Verify immutability of previous state
@@ -66,8 +67,10 @@ describe('ActionResolver (Pure Immutable Calculations)', () => {
     });
 
     expect(result.success).toBe(true);
-    // P2 EARTH yang goes from 0 to -1 (DAMAGE)
-    expect(result.nextState.players.P2.board[WuXing.EARTH].yang).toBe(-1);
+    // 空盘上对手土·阴为 0，挡不住：对方掉 1 血，盘面不变
+    expect(result.nextState.players.P2.hp).toBe(6);
+    expect(result.nextState.players.P2.board[WuXing.EARTH]).toEqual({ yin: 0, yang: 0 });
+    expect(result.damageDealt).toBe(1);
   });
 
   it('BURST (强化): should require GuiYi, consume 1 level, and grant extra turn', () => {
@@ -178,7 +181,7 @@ describe('ActionResolver (Pure Immutable Calculations)', () => {
     expect(result.extraTurn).toBe(false);
   });
 
-  it('DISSIPATE (亢极散气): should reduce KangJi side from 2 to 1 with 0 score and hand over turn', () => {
+  it('DISSIPATE (亢极散气): should reduce KangJi side from 2 to 1 and hand over turn', () => {
     let state = createInitialGameState();
     state = {
       ...state,
@@ -186,7 +189,6 @@ describe('ActionResolver (Pure Immutable Calculations)', () => {
         ...state.players,
         P1: {
           ...state.players.P1,
-          score: 500,
           board: {
             ...state.players.P1.board,
             [WuXing.WOOD]: { yin: 2, yang: 2 },
@@ -203,9 +205,9 @@ describe('ActionResolver (Pure Immutable Calculations)', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(result.scoreDelta).toBe(0);
     expect(result.extraTurn).toBe(false);
-    expect(result.nextState.players.P1.score).toBe(500);
+    // 散气不改变血量
+    expect(result.nextState.players.P1.hp).toBe(6);
     expect(result.nextState.players.P1.board[WuXing.WOOD].yang).toBe(1);
     expect(result.nextState.players.P1.board[WuXing.WOOD].yin).toBe(2);
     expect(result.nextState.currentPlayer).toBe('P2');
@@ -271,7 +273,7 @@ describe('ActionResolver (Pure Immutable Calculations)', () => {
       expect(result.nextState.players.P1.board[WuXing.WOOD].yin).toBe(2);
     });
 
-    it('resolves PASS with scoreDelta 0, success true, unchanged boards, and hands over turn', () => {
+    it('resolves PASS with success true, unchanged boards and HP, and hands over turn', () => {
       let state = createInitialGameState();
       state = {
         ...state,
@@ -279,7 +281,6 @@ describe('ActionResolver (Pure Immutable Calculations)', () => {
           ...state.players,
           P1: {
             ...state.players.P1,
-            score: 120,
             board: {
               ...state.players.P1.board,
               [WuXing.WOOD]: { yin: 1, yang: 1 },
@@ -296,9 +297,8 @@ describe('ActionResolver (Pure Immutable Calculations)', () => {
       });
 
       expect(result.success).toBe(true);
-      expect(result.scoreDelta).toBe(0);
       expect(result.extraTurn).toBe(false);
-      expect(result.nextState.players.P1.score).toBe(120);
+      expect(result.nextState.players.P1.hp).toBe(6);
       expect(result.nextState.players.P1.board[WuXing.WOOD]).toEqual({ yin: 1, yang: 1 });
       expect(result.nextState.currentPlayer).toBe('P2');
       expect(result.nextState.round).toBe(1);
@@ -496,37 +496,66 @@ describe('ActionResolver (Pure Immutable Calculations)', () => {
       expect(result.nextState.players.P1.board[WuXing.WOOD].yang).toBe(1);
     });
 
-    it('MAX_ROUNDS: deducts the damage penalty from the acting player (P2) score', () => {
-      const base = createInitialGameState(30);
-      const state = {
-        ...base,
-        round: 30,
-        currentPlayer: 'P2' as const,
-        players: {
-          P1: { ...base.players.P1, score: 500 },
-          P2: {
-            ...base.players.P2,
-            score: 500,
-            board: {
-              ...base.players.P2.board,
-              [WuXing.WOOD]: { yin: -1 as const, yang: 0 as const },
-            },
+    describe('ROUND_LIMIT: 打满兜底回合仍未分出胜负时的结算', () => {
+      /** 第 2 大回合、轮到后手行动；给定双方血量与后手盘面 */
+      function stateAtLimit(p1Hp: number, p2Hp: number, p2Board?: Partial<BoardState>) {
+        const base = createInitialGameState(2);
+        return {
+          ...base,
+          round: 2,
+          currentPlayer: 'P2' as const,
+          players: {
+            P1: { ...base.players.P1, hp: p1Hp },
+            P2: { ...base.players.P2, hp: p2Hp, board: { ...base.players.P2.board, ...p2Board } },
           },
-        },
-      };
+        };
+      }
 
-      const result = resolver.resolve(state, {
-        actionType: ActionType.PASS,
-        player: 'P2',
+      function pass(state: ReturnType<typeof stateAtLimit>) {
+        return resolver.resolve(state, { actionType: ActionType.PASS, player: 'P2' });
+      }
+
+      it('compares remaining HP first: the side with more HP wins', () => {
+        const result = pass(stateAtLimit(5, 2));
+
+        expect(result.success).toBe(true);
+        expect(result.nextState.isGameOver).toBe(true);
+        expect(result.nextState.endReason).toBe('ROUND_LIMIT');
+        expect(result.nextState.winner).toBe('P1');
       });
 
-      expect(result.success).toBe(true);
-      expect(result.nextState.isGameOver).toBe(true);
-      expect(result.nextState.endReason).toBe('MAX_ROUNDS');
-      // 行动方 P2 带 1 个道损：500 - 50 = 450；P1 无道损保持 500
-      expect(result.nextState.players.P2.score).toBe(450);
-      expect(result.nextState.players.P1.score).toBe(500);
-      expect(result.nextState.winner).toBe('P1');
+      it('falls back to unlighted sides when HP is equal: fewer unlighted sides wins', () => {
+        // 双方都是 3 血；后手盘面点亮了 1 侧（未点亮 9 侧），先手是空盘（未点亮 10 侧）
+        const result = pass(stateAtLimit(3, 3, { [WuXing.WOOD]: { yin: 1, yang: 0 } }));
+
+        expect(result.nextState.endReason).toBe('ROUND_LIMIT');
+        expect(result.nextState.winner).toBe('P2');
+      });
+
+      it('declares a draw when HP and unlighted sides are both equal', () => {
+        const result = pass(stateAtLimit(4, 4));
+
+        expect(result.nextState.endReason).toBe('ROUND_LIMIT');
+        expect(result.nextState.winner).toBe('DRAW');
+      });
+
+      it('does not end the game before the fallback round', () => {
+        // 同样 3 血对 5 血，但才第 1 大回合：平时无回合上限，对局继续
+        const base = createInitialGameState(2);
+        const state = {
+          ...base,
+          round: 1,
+          currentPlayer: 'P2' as const,
+          players: {
+            P1: { ...base.players.P1, hp: 3 },
+            P2: { ...base.players.P2, hp: 5 },
+          },
+        };
+        const result = pass(state);
+
+        expect(result.nextState.isGameOver).toBe(false);
+        expect(result.nextState.endReason).toBeNull();
+      });
     });
   });
 });

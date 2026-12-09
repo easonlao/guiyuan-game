@@ -52,10 +52,13 @@ function autoManager() {
   return { manager, candidates };
 }
 
-/** 中位态盘：P1 木归一，抽甲(木阳) 产出 ATK / BURST / BURST_ATK 候选 */
+/** 中位态盘：P1 木归一、对手土·阴已点亮（有可打的一侧），抽甲(木阳) 产出 ATK / BURST / BURST_ATK 候选 */
 function atkManager(eventBus?: EventBus) {
   const manager = new TurnManager({
-    initialState: gameStateWith({ P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } } }),
+    initialState: gameStateWith({
+      P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
+      P2: { [WuXing.EARTH]: { yin: 1 } },
+    }),
     prng: prngFor(0),
     eventBus,
   });
