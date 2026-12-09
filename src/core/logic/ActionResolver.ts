@@ -76,11 +76,11 @@ export class ActionResolver {
    *   - 阴侧 = 0 且阳侧 > 0：打中，对手掉 1 血（盘面不变）；
    *   - 双侧均为 0：无有效目标，这一下不产生任何效果（「破」此时不可用）。
    *
-   * `forcedPolarity` 仅供调用方显式指定落点侧；缺省按上面的规则由盘面决定。
+   * 每一下都按当时的盘面判定落点，载荷里的 `polarity` 不参与——
+   * 强破的第二下必须能看到「第一下已打掉护体」，否则就不是独立结算。
    */
   private applyStrikes(
     targetElement: WuXing,
-    forcedPolarity: Polarity | undefined,
     count: number,
     readOpponentBoard: () => BoardState,
     patchOpponentNode: (element: WuXing, patch: Partial<NodeData>) => void,
@@ -90,7 +90,7 @@ export class ActionResolver {
     for (let pass = 0; pass < count; pass++) {
       // 每一下都重新读盘面（上一下可能已经改了阴侧），这就是「两次独立结算」。
       const targetNode = readOpponentBoard()[targetElement];
-      const polarity = forcedPolarity ?? getMinusTargetPolarity(targetNode);
+      const polarity = getMinusTargetPolarity(targetNode);
       if (polarity === null) {
         break;
       }
@@ -295,7 +295,6 @@ export class ActionResolver {
         // 【破】= 对相克节点发起 1 次攻击（见 applyStrikes）。
         damageDealt += this.applyStrikes(
           targetElement,
-          payload.polarity,
           1,
           () => nextOpponentBoard,
           patchOpponentNode,
@@ -375,7 +374,6 @@ export class ActionResolver {
         const targetElement = OVERCOMING_CYCLE[sourceElement];
         damageDealt += this.applyStrikes(
           targetElement,
-          payload.polarity,
           BURST_PASSES,
           () => nextOpponentBoard,
           patchOpponentNode,

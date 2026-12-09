@@ -72,8 +72,8 @@ export class ActionEvaluator {
     const elements = Object.values(WuXing);
 
     // 1. 打进血量：本招实际打掉对手多少血（被阴侧挡下记 0）。
-    //    这是血量版里攻击的主要价值来源；防守（保持阴侧 ≥ 1）不直接计分，
-    //    由「对手下一招能打中我」的风险通过盘面项间接体现。
+    //    这是血量版里攻击的主要价值来源。估值器目前没有单独的「防守」项：
+    //    保持己方阴侧 ≥ 1 不直接计分，只有攻击时削掉对方阴侧才通过下面的盘面项计分。
     let hpScore = result.damageDealt * weights.hpDamage;
     // 击杀（把对手血量打到 0）按终局胜处理
     if (result.nextState.isGameOver && result.nextState.winner === activePlayerId) {

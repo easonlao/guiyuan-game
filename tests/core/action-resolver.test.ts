@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { ActionType, WuXing, Polarity, type BoardState } from '../../src/core/types/index.js';
 import { createInitialGameState } from '../../src/core/logic/State.js';
 import { ActionResolver } from '../../src/core/logic/ActionResolver.js';
+import { gameStateWith } from '../../tools/BoardFixture.js';
 
 describe('ActionResolver (Pure Immutable Calculations)', () => {
   const resolver = new ActionResolver();
@@ -57,7 +58,41 @@ describe('ActionResolver (Pure Immutable Calculations)', () => {
     expect(result.nextState.players.P1.board[WuXing.FIRE].yang).toBe(1);
   });
 
-  it('ATK (破): should damage opponent overcoming element (WOOD -> EARTH)', () => {
+  it('ATK (破): strikes the opponent overcoming element (WOOD -> EARTH) and deals 1 damage when unshielded', () => {
+    // 对手土·阳已点亮、阴侧为空：挡不住，打中本体
+    const initialState = gameStateWith({ P2: { [WuXing.EARTH]: { yin: 0, yang: 1 } } });
+    const result = resolver.resolve(initialState, {
+      actionType: ActionType.ATK,
+      player: 'P1',
+      sourceElement: WuXing.WOOD,
+      polarity: Polarity.YANG,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.damageDealt).toBe(1);
+    // 后手初始 7 血，打中掉 1 血；盘面不变
+    expect(result.nextState.players.P2.hp).toBe(6);
+    expect(result.nextState.players.P2.board[WuXing.EARTH]).toEqual({ yin: 0, yang: 1 });
+  });
+
+  it('ATK (破): is blocked when the opponent yin side is lit, shaving 1 level without dealing damage', () => {
+    // 对手土·阴为 1：被挡下，阴侧 -1，不掉血
+    const initialState = gameStateWith({ P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } } });
+    const result = resolver.resolve(initialState, {
+      actionType: ActionType.ATK,
+      player: 'P1',
+      sourceElement: WuXing.WOOD,
+      polarity: Polarity.YANG,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.damageDealt).toBe(0);
+    expect(result.nextState.players.P2.hp).toBe(7);
+    expect(result.nextState.players.P2.board[WuXing.EARTH]).toEqual({ yin: 0, yang: 0 });
+  });
+
+  it('ATK (破): has no effect on a target whose both sides are 0 (the strike finds no valid side)', () => {
+    // 这种局面下「破」本不在合法候选里；直接调用结算器也不会掉血
     const initialState = createInitialGameState();
     const result = resolver.resolve(initialState, {
       actionType: ActionType.ATK,
@@ -67,10 +102,9 @@ describe('ActionResolver (Pure Immutable Calculations)', () => {
     });
 
     expect(result.success).toBe(true);
-    // 空盘上对手土·阴为 0，挡不住：对方掉 1 血，盘面不变
-    expect(result.nextState.players.P2.hp).toBe(6);
+    expect(result.damageDealt).toBe(0);
+    expect(result.nextState.players.P2.hp).toBe(7);
     expect(result.nextState.players.P2.board[WuXing.EARTH]).toEqual({ yin: 0, yang: 0 });
-    expect(result.damageDealt).toBe(1);
   });
 
   it('BURST (强化): should require GuiYi, consume 1 level, and grant extra turn', () => {

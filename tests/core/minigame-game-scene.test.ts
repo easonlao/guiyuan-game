@@ -305,6 +305,83 @@ describe('GameScene：唯一候选自动流转（场景级逐类覆盖）', () =
     expect(scene.turnManager.getState()).not.toBe(before);
     expect(scene.turnManager.getState().players.P1.board[WuXing.WOOD].yang).toBe(1);
   });
+
+  it('仅剩唯一【破】：不自动执行，必须渲染按钮等玩家确认', () => {
+    // 归一节点的【强化】【强破】总在候选里，所以【破】成为唯一候选只可能出现在连动回合（禁二次爆发）。
+    // 首回合：甲木 (阴 2, 阳 1) 归一、P2 土阳已点亮 -> 【破】【强化】【强破】三选一，点【强化】换取连动。
+    // 连动再抽甲木：强化只消耗 1 级阴侧（2 -> 1），木仍归一，对侧仍点亮禁调息 -> 只剩唯一【破】。
+    // 攻击会掉对方血量、磨对方阴侧，唯一候选是攻击类时不替玩家自动出手。
+    const scene = new GameScene({
+      ...FAST_TIMING,
+      initialState: gameStateWith({
+        P1: { [WuXing.WOOD]: { yin: 2, yang: 1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 1 } },
+      }),
+      prng: scriptedPrng([0, 0]),
+    });
+    const input = new InputManager(scene);
+    scene.start();
+    advance(scene, 0.15);
+
+    const burst = scene.actionBar.getButtons().find((button) => button.label === '强化 · 木→火');
+    expect(burst).toBeDefined();
+    tapButton(input, burst as Button);
+    advanceUntil(scene, () => scene.phase === 'awaiting-player');
+
+    expect(scene.turnManager.isExtraTurnActive()).toBe(true);
+    expect(scene.turnManager.getAvailableActions().map((action) => action.actionType)).toEqual([
+      ActionType.ATK,
+    ]);
+    // 没有进入自动流转的缓冲态，而是停在等玩家抉择，并渲染出可点的【破】按钮。
+    expect(scene.phase).toBe('awaiting-player');
+    expect(scene.actionBar.visible).toBe(true);
+    expect(scene.actionBar.interactive).toBe(true);
+    expect(scene.actionBar.getButtons().map((button) => button.label)).toEqual(['破 · 攻土']);
+  });
+
+  it('仅剩唯一【破】：停留远超自动执行缓冲时长也不会自动出手，点按钮后才结算', () => {
+    const scene = new GameScene({
+      ...FAST_TIMING,
+      initialState: gameStateWith({
+        P1: { [WuXing.WOOD]: { yin: 2, yang: 1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 1 } },
+      }),
+      prng: scriptedPrng([0, 0]),
+    });
+    const input = new InputManager(scene);
+    scene.start();
+    advance(scene, 0.15);
+    tapButton(
+      input,
+      scene.actionBar.getButtons().find((button) => button.label === '强化 · 木→火') as Button,
+    );
+    advanceUntil(scene, () => scene.phase === 'awaiting-player');
+
+    const before = scene.turnManager.getState();
+    // 推进 5 秒（自动执行缓冲只有 0.1 秒）：状态不变、对手血量不变。
+    advance(scene, 5);
+    expect(scene.turnManager.getState()).toBe(before);
+    expect(before.players.P2.hp).toBe(7);
+    expect(scene.phase).toBe('awaiting-player');
+
+    // 玩家点【破】：对手土阴侧为 0，挡不住，掉 1 血。
+    tapButton(input, scene.actionBar.getButtons()[0]);
+    advanceUntil(scene, () => scene.turnManager.getState() !== before);
+    expect(scene.turnManager.getState().players.P2.hp).toBe(6);
+  });
+
+  it('仅剩唯一【吸纳】：照旧自动执行', () => {
+    const scene = new GameScene({
+      ...FAST_TIMING,
+      initialState: createInitialGameState(),
+      prng: scriptedPrng([0]),
+    });
+    scene.start();
+
+    const before = expectSingleAutoFlow(scene, ActionType.AUTO, '自动吸纳中');
+    expectAutoExecuted(scene, before);
+    expect(scene.turnManager.getState().players.P1.board[WuXing.WOOD].yang).toBe(1);
+  });
 });
 
 describe('GameScene：回合生命周期与交互契约', () => {

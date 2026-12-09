@@ -5,8 +5,9 @@
  * - **只读投影**：本类只通过 `TurnManager` 的公开 API 读取状态，把快照投影到各视图，绝不写回游戏状态；
  *   动作的唯一出口是 `ActionBarView`（玩家点击）与内部的 AI 决策，两者都走 `turnManager.executeAction()`。
  * - **表现层时钟**：`update(dt)` 由主循环驱动，`Tween` 不掌握帧循环；动效与倒计时因此可在测试里用模拟时钟复现。
- * - **唯一候选自动流转**（ADR 0006 / ADR 0008）：`getAvailableActions().length === 1` 时不渲染任何交互按钮，
- *   缓冲 `autoExecuteDelay` 秒后自动执行；期间点屏幕任意处可加速结算。
+ * - **唯一候选自动流转**（ADR 0006 / ADR 0008）：`getAvailableActions().length === 1` 且该候选不是攻击类时，
+ *   不渲染任何交互按钮，缓冲 `autoExecuteDelay` 秒后自动执行；期间点屏幕任意处可加速结算。
+ *   唯一候选是攻击类（破 / 强破）时不自动执行，照常渲染按钮等玩家确认。
  *
  * 生命周期：抽天干 -> 符文降临 -> （玩家抉择 | 天道决策）-> 符文飞行 -> 棋盘投影 -> 连动 / 终局判定。
  */
@@ -564,7 +565,9 @@ export class GameScene extends Container {
       return;
     }
     // ADR 0006 / ADR 0008：唯一候选没有分支决策，不渲染按钮，缓冲后自动执行。
-    if (actions.length === 1) {
+    // 例外（血量版裁决）：唯一候选是攻击类（破 / 强破）时不自动执行——攻击会掉对方血量、
+    // 磨对方阴侧，替玩家自动出手等于替他做战术决定，必须由玩家点按钮确认。
+    if (actions.length === 1 && !isAttackAction(actions[0].actionType)) {
       this.setPhase('auto-pending');
       this.timer = this.autoExecuteDelay;
       this.pendingAction = actions[0];
