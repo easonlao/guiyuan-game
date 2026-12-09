@@ -117,9 +117,9 @@ describe('resolveCandidateTarget: 候选 → 弧的落点（票 03）', () => {
       ),
     ).toEqual({ player: 'P2', element: WuXing.EARTH, polarity: Polarity.YIN });
 
-    // 阴侧已道损时强破落到阳侧；两侧都道损则无落点（核心层「见底即止」）。
-    const damaged = boardWith({ [WuXing.EARTH]: { yin: -1, yang: 0 } });
-    const bothDamaged = boardWith({ [WuXing.EARTH]: { yin: -1, yang: -1 } });
+    // 阴侧已空时强破落到阳侧；两侧都空则无落点（核心层两下都落空）。
+    const damaged = boardWith({ [WuXing.EARTH]: { yin: 0, yang: 1 } });
+    const bothDamaged = boardWith({ [WuXing.EARTH]: { yin: 0, yang: 0 } });
     expect(
       resolveCandidateTarget(
         payload({ actionType: ActionType.BURST_ATK, sourceElement: WuXing.WOOD }),
@@ -166,7 +166,10 @@ describe('resolveCandidateTarget: 候选 → 弧的落点（票 03）', () => {
   });
 
   it('作用方决定内环 / 外环：攻击落在对方盘，其余落在行动方盘', () => {
-    const boards = { P1: boardWith(), P2: boardWith() } as Readonly<Record<PlayerId, BoardState>>;
+    const boards = {
+      P1: boardWith({ [WuXing.EARTH]: { yin: 1, yang: 0 } }),
+      P2: boardWith(),
+    } as Readonly<Record<PlayerId, BoardState>>;
     const tianGan = TIAN_GAN_LIST[0];
     const p2Actor = {
       tianGan: { ...tianGan, element: WuXing.WOOD },

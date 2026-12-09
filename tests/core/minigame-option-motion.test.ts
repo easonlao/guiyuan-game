@@ -105,7 +105,7 @@ describe('Scene landing and character motion', () => {
   function makeScene(
     initialState = gameStateWith({
       P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-      P2: { [WuXing.EARTH]: { yin: 1, yang: -1 } },
+      P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
     }),
   ): GameScene {
     const scene = new GameScene({
@@ -155,7 +155,7 @@ describe('Scene landing and character motion', () => {
     const scene = makeScene(
       gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 }, [WuXing.FIRE]: { yin: 2, yang: 0 } },
-        P2: { [WuXing.EARTH]: { yin: -1, yang: -1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
       }),
     );
     const action = scene.turnManager

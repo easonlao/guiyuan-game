@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolvePreviewGhost } from '../../src/minigame/preview-target.js';
+import { resolvePreviewGhost, resolvePreviewOutcome } from '../../src/minigame/preview-target.js';
 import {
   ActionType,
   TIAN_GAN_LIST,
@@ -23,8 +23,8 @@ function stateWith(
 }
 
 describe('resolvePreviewGhost: 幽灵态真跑解析器（票 04）', () => {
-  it('破：目标是对手相克节点，按载荷极性单次 -1', () => {
-    const state = stateWith({ P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } } }, JIA);
+  it('破：目标是对手相克节点，阴侧护体挡下并扣一层', () => {
+    const state = stateWith({ P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } } }, JIA);
     const action: ActionPayload = {
       actionType: ActionType.ATK,
       player: 'P1',
@@ -35,8 +35,8 @@ describe('resolvePreviewGhost: 幽灵态真跑解析器（票 04）', () => {
     expect(resolvePreviewGhost(action, state)).toEqual({
       player: 'P2',
       element: WuXing.EARTH,
-      before: { yin: 0, yang: 0 },
-      after: { yin: -1, yang: 0 },
+      before: { yin: 1, yang: 0 },
+      after: { yin: 0, yang: 0 },
     });
   });
 
@@ -119,9 +119,15 @@ describe('resolvePreviewGhost: 幽灵态真跑解析器（票 04）', () => {
     expect(resolvePreviewGhost(action, state)).toBeNull();
   });
 
-  it('强破：两次 -1 由解析器逐次选侧（先阴后阳，见底即止的反面）', () => {
-    // 对手土 (0,0)：第一次阴 0 -> -1，第二次阴已见底、转阳 0 -> -1。
-    const state = stateWith({ P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } } }, JIA);
+  it('强破：阴侧护体挡下两次，盘面幽灵态与真实结算一致', () => {
+    // 对手土 (2,0)：两次都被阴侧挡下，阴侧 2 -> 1 -> 0，不掉血。
+    const state = stateWith(
+      {
+        P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
+        P2: { [WuXing.EARTH]: { yin: 2, yang: 0 } },
+      },
+      JIA,
+    );
     const action: ActionPayload = {
       actionType: ActionType.BURST_ATK,
       player: 'P1',
@@ -132,14 +138,34 @@ describe('resolvePreviewGhost: 幽灵态真跑解析器（票 04）', () => {
     expect(resolvePreviewGhost(action, state)).toEqual({
       player: 'P2',
       element: WuXing.EARTH,
-      before: { yin: 0, yang: 0 },
-      after: { yin: -1, yang: -1 },
+      before: { yin: 2, yang: 0 },
+      after: { yin: 0, yang: 0 },
     });
+    expect(resolvePreviewOutcome(action, state).nextState.players.P2.hp).toBe(7);
   });
 
-  it('强破：目标双侧已 (-1,-1) 时核心层见底即止，无幽灵态', () => {
+  it('强破：阴侧已空时两下都掉血，盘面不变但血量预览必须与解析结果一致', () => {
     const state = stateWith(
-      { P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } }, P2: { [WuXing.EARTH]: { yin: -1, yang: -1 } } },
+      {
+        P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 1 } },
+      },
+      JIA,
+    );
+    const action: ActionPayload = {
+      actionType: ActionType.BURST_ATK,
+      player: 'P1',
+      sourceElement: WuXing.WOOD,
+      consumePolarity: Polarity.YANG,
+    };
+
+    expect(resolvePreviewGhost(action, state)).toBeNull();
+    expect(resolvePreviewOutcome(action, state).nextState.players.P2.hp).toBe(5);
+  });
+
+  it('强破：目标双侧均为虚空时两下都落空，无幽灵态', () => {
+    const state = stateWith(
+      { P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } }, P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } } },
       JIA,
     );
     const action: ActionPayload = {

@@ -130,12 +130,12 @@ describe('GameScene：唯一候选自动流转（场景级逐类覆盖）', () =
   }
 
   it('仅剩唯一【调息】：无按钮自动流转，对侧从虚空抬到点亮', () => {
-    // 甲木（木·阳）已点亮、对侧虚空 -> 可调息；P2 土双道损 -> 【破】被封死。
+    // 甲木（木·阳）已点亮、对侧虚空 -> 可调息；P2 土双侧全空 -> 【破】不可用（无护体可破）。
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 0, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: -1, yang: -1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -151,13 +151,13 @@ describe('GameScene：唯一候选自动流转（场景级逐类覆盖）', () =
     });
   });
 
-  it('候选并列【强化】【强破】：相克目标双道损不再封死强破，点按强化消耗阴侧并抬升相生节点', () => {
-    // 甲木归一 (1,1)；P2 土双道损 -> 【破】封死，但【强破】门槛放开后仍可选；对侧已点亮 -> 禁调息。
+  it('候选并列【强化】【强破】：相克目标双侧全空时普通破不可用，强破仍可选；点按强化消耗阴侧并抬升相生节点', () => {
+    // 甲木归一 (1,1)；P2 土双侧全空 -> 【破】不可用，但【强破】门槛只看源归一、仍可选；对侧已点亮 -> 禁调息。
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: -1, yang: -1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -213,21 +213,21 @@ describe('GameScene：唯一候选自动流转（场景级逐类覆盖）', () =
     tapButton(input, burstAtk as Button);
     advanceUntil(scene, () => scene.turnManager.isExtraTurnActive());
 
-    // 强破：消耗木阳侧 (1 -> 0)，P2 土阴侧 0 -> -1。
+    // 强破：消耗木阳侧 (1 -> 0)，P2 土阴侧 0、阳侧 0 -> 两下都落空（盘面不变）。
     const state = scene.turnManager.getState();
     expect(state.players.P1.board[WuXing.WOOD]).toEqual({ yin: 1, yang: 0 });
-    expect(state.players.P2.board[WuXing.EARTH].yin).toBe(-1);
+    expect(state.players.P2.board[WuXing.EARTH]).toEqual({ yin: 0, yang: 0 });
   });
 
   it('连动回合仅剩唯一【消散过牌】：无按钮自动流转，盘面不变但行动权交接', () => {
     // 强化门槛放开后，中位态总能给出合法动作，消散过牌只在连动额外行动中出现。
-    // 首回合：甲木归一 (2, 1) + P2 土双道损 -> 【强化】【强破】并列，点【强化】换取连动。
+    // 首回合：甲木归一 (2, 1) + P2 土双侧全空 -> 【强化】【强破】并列，点【强化】换取连动。
     // 连动再抽甲木：对侧已点亮禁调息、连动禁二次爆发 -> 只剩唯一【消散过牌】。
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 2, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: -1, yang: -1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
       }),
       prng: scriptedPrng([0, 0]),
     });
@@ -250,13 +250,13 @@ describe('GameScene：唯一候选自动流转（场景级逐类覆盖）', () =
   });
 
   it('连动回合仅剩唯一【化】：无按钮自动流转，相生节点 +1', () => {
-    // 首回合：甲木归一 (1,2) + P2 土可破 -> 【破】【强化】【强破】三选一，点【强破】换取连动。
+    // 首回合：甲木归一 (1,2) + P2 土阴侧有护体 -> 【破】【强化】【强破】三选一，点【强破】换取连动。
     // 连动抽中乙木（木·阴）：对侧已点亮禁调息、连动禁二次爆发 -> 只剩唯一【化】。
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 2 } },
-        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
       }),
       prng: scriptedPrng([0, 1]),
     });
@@ -386,10 +386,13 @@ describe('GameScene：唯一候选自动流转（场景级逐类覆盖）', () =
 
 describe('GameScene：回合生命周期与交互契约', () => {
   it('开局：抽天干 -> 符文降临 -> 多重抉择时渲染按钮并等待玩家', () => {
-    // P1 木阳已点亮 (1,0)：甲木给出【调息】【破】两项候选。
+    // P1 木阳已点亮 (1,0)、P2 土有阴护体 (1,0)：甲木给出【调息】【破】两项候选。
     const scene = new GameScene({
       ...FAST_TIMING,
-      initialState: gameStateWith({ P1: { [WuXing.WOOD]: { yang: 1 } } }),
+      initialState: gameStateWith({
+        P1: { [WuXing.WOOD]: { yang: 1 } },
+        P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
+      }),
       prng: scriptedPrng([0]),
     });
     const ctx = new RecordingContext();
@@ -502,7 +505,7 @@ describe('GameScene：回合生命周期与交互契约', () => {
   });
 
   it('符文飞向目标槽位，落点后才把结算结果投影到棋盘', () => {
-    // P1 木归一 (1,1) 且相生火已满 (2,2)：甲木只剩【破】【强破】；破的目标是 P2 的土阴侧。
+    // P1 木归一 (1,1) 且相生火已满 (2,2)：甲木只剩【破】【强破】；破的目标是 P2 的土阴护体。
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
@@ -511,7 +514,7 @@ describe('GameScene：回合生命周期与交互契约', () => {
           [WuXing.FIRE]: { yin: 2, yang: 2 },
           [WuXing.EARTH]: { yin: 1 },
         },
-        P2: { [WuXing.EARTH]: { yin: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 1 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -527,26 +530,27 @@ describe('GameScene：回合生命周期与交互契约', () => {
     const atk = scene.actionBar.getButtons()[0];
     tapButton(input, atk);
     expect(scene.phase).toBe('flying');
-    // 飞行期间法盘不再换盘：双环保持行动前的等级（对方土阴仍为虚空）。
-    expect(scene.board.getSlot('P2', WuXing.EARTH, Polarity.YIN).level).toBe(0);
+    // 飞行期间法盘不再换盘：双环保持行动前的等级（对方土阴仍为点亮护体）。
+    expect(scene.board.getSlot('P2', WuXing.EARTH, Polarity.YIN).level).toBe(1);
     expect(scene.board.getSlot('P1', WuXing.WOOD, Polarity.YIN).level).toBe(1);
 
     advance(scene, 0.5);
-    // 落点后投影结算结果：P2 土阴侧 0 -> -1，且行动权已交给天道。
-    expect(scene.board.getSlot('P2', WuXing.EARTH, Polarity.YIN).level).toBe(-1);
+    // 落点后投影结算结果：P2 土阴护体 1 -> 0（被挡下），且行动权已交给天道。
+    expect(scene.board.getSlot('P2', WuXing.EARTH, Polarity.YIN).level).toBe(0);
     expect(scene.characters.currentPlayer).toBe('P2');
   });
 
   it('连动额外行动不渲染按钮、不再允许二次爆发', () => {
-    // 首回合：木归一 (1,1) + 相生火 (1,1) + P2 土 (0,0) -> 【破】【强化】【强破】。
-    // 强破消耗木阳并击损土阴，获得连动；连动抽到火（丙）时只剩唯一【破】。
+    // 首回合：木归一 (1,1) + 相生火 (1,1) + P2 土阴护体 2 层 -> 【破】【强化】【强破】。
+    // 强破消耗木阳、两下都被土阴护体挡下（2 -> 0），获得连动；
+    // 连动抽到火（丙）：火已归一禁调息、连动禁二次爆发，但火克金、金有阴护体 -> 只剩唯一【破 · 攻金】。
     const scene = new GameScene({
       ...FAST_TIMING,
       autoExecuteDelay: 0.5,
       initialState: gameStateWith({
         round: 3,
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 }, [WuXing.FIRE]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 2, yang: 1 }, [WuXing.METAL]: { yin: 1, yang: 0 } },
       }),
       prng: scriptedPrng([0, 2]),
     });
@@ -569,14 +573,18 @@ describe('GameScene：回合生命周期与交互契约', () => {
       ActionType.ATK,
     ]);
 
-    // 结算停留后连动回合的唯一【破】走自动流转：无按钮、无输入。
-    advanceUntil(scene, () => scene.phase === 'auto-pending');
-    expect(scene.phase).toBe('auto-pending');
-    expect(scene.actionBar.visible).toBe(false);
+    // 连动回合的唯一【破】是攻击类：血量版裁决不自动执行，渲染按钮等玩家点按（不二次爆发）。
+    advanceUntil(scene, () => scene.phase === 'awaiting-player');
+    expect(scene.phase).toBe('awaiting-player');
+    expect(scene.actionBar.visible).toBe(true);
+    expect(scene.actionBar.interactive).toBe(true);
+    expect(scene.actionBar.getButtons().map((button) => button.label)).toEqual(['破 · 攻金']);
     expect(scene.characters.bannerText).toBe('你的连动回合');
     expect(scene.characters.bannerSubText).toBe('');
 
-    advance(scene, 0.6);
+    // 点【破】结算后连动结束，行动权交回天道。
+    tapButton(input, scene.actionBar.getButtons()[0]);
+    advanceUntil(scene, () => !scene.turnManager.isExtraTurnActive());
     expect(scene.turnManager.isExtraTurnActive()).toBe(false);
   });
 });
@@ -628,7 +636,7 @@ describe('GameScene：法盘双环投影', () => {
           [WuXing.FIRE]: { yin: 2, yang: 2 },
           [WuXing.EARTH]: { yin: 1 },
         },
-        P2: { [WuXing.EARTH]: { yin: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 1 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -642,17 +650,17 @@ describe('GameScene：法盘双环投影', () => {
     ]);
 
     tapButton(input, scene.actionBar.getButtons()[0]);
-    // 飞行期间不再换盘：对方土阴仍是行动前的虚空，己方盘也还在。
-    expect(scene.board.getSlot('P2', WuXing.EARTH, Polarity.YIN).level).toBe(0);
+    // 飞行期间不再换盘：对方土阴护体仍是行动前的点亮，己方盘也还在。
+    expect(scene.board.getSlot('P2', WuXing.EARTH, Polarity.YIN).level).toBe(1);
     expect(scene.board.getSlot('P1', WuXing.WOOD, Polarity.YIN).level).toBe(1);
 
     advanceUntil(scene, () => scene.runeFlight.phase === 'impact');
-    // 0 -> -1 致道损：冲击波穿过虚空节点直接贯入对方角色胸口/本体，触发 hurt 受击硬直。
-    const chest = scene.characters.getChestPosition('P2');
-    expect(scene.runeFlight.position.x).toBeCloseTo(chest.x, 5);
-    expect(scene.runeFlight.position.y).toBeCloseTo(chest.y, 5);
-    expect(scene.characters.getExpression('P2')).toBe('hurt');
-    // 落点在右上对方（P2）阵心胸口处，更接近 P2 阵心而非 P1 阵心。
+    // 阴护体被击破（1 -> 0）属于击球：冲击波在对方太极球槽位处炸裂碎盾，不触发大硬直 hurt。
+    const slot = scene.board.getSlot('P2', WuXing.EARTH, Polarity.YIN);
+    expect(scene.runeFlight.position.x).toBeCloseTo(slot.x, 5);
+    expect(scene.runeFlight.position.y).toBeCloseTo(slot.y, 5);
+    expect(scene.characters.getExpression('P2')).not.toBe('hurt');
+    // 落点在右上对方（P2）阵处，更接近 P2 阵心而非 P1 阵心。
     const p2Center = scene.board.getFormationCenter('P2');
     const p1Center = scene.board.getFormationCenter('P1');
     const p2Distance = Math.hypot(
@@ -669,12 +677,12 @@ describe('GameScene：法盘双环投影', () => {
   });
 
   it('养己动作（化）飞向己方环', () => {
-    // 乙木（木·阴）：木已归一 -> 【化】【强化】；P2 土双道损把【破】封死，但强破门槛放开后【强破】仍在候选集内；化的目标是己方相生节点火。
+    // 乙木（木·阴）：木已归一 -> 【化】【强化】；P2 土双侧全空把【破】封死，但强破门槛只看源归一，【强破】仍在候选集内；化的目标是己方相生节点火。
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: -1, yang: -1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
       }),
       prng: scriptedPrng([1]),
     });
@@ -767,12 +775,12 @@ describe('GameScene：连线高亮 = 当前动作会走的路径（票 02）', (
   }
 
   it('玩家抉择时点亮候选动作会走的线：破 / 强破走径向线，强化走内环相生边', () => {
-    // 甲木（木·阳）归一 (1,1)、相生火虚空、对方土可破 -> 候选【破】【强化】【强破】。
+    // 甲木（木·阳）归一 (1,1)、相生火虚空、对方土有阴护体 -> 候选【破】【强化】【强破】。
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -942,12 +950,12 @@ describe('GameScene：候选落点弧（票 03）', () => {
   });
 
   it('归一非连动：三个候选共享内环 / 外环两个落点，同侧不叠成两段', () => {
-    // 甲木（木·阳）归一 (1,1)、相生火虚空、对方土可破 -> 候选【破】【强化】【强破】。
+    // 甲木（木·阳）归一 (1,1)、相生火虚空、对方土有阴护体 -> 候选【破】【强化】【强破】。
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -957,7 +965,7 @@ describe('GameScene：候选落点弧（票 03）', () => {
       ActionType.BURST,
       ActionType.BURST_ATK,
     ]);
-    // 三个候选只有两个落点：破与强破都打对方土阴侧（同一段弧），强化打己方火阴侧。
+    // 三个候选只有两个落点：破与强破都打对方土阴护体（同一段弧），强化打己方火阴侧。
     expect(arcTargets(scene)).toEqual(['P2:EARTH:yin', 'P1:FIRE:yin']);
   });
 
@@ -966,7 +974,7 @@ describe('GameScene：候选落点弧（票 03）', () => {
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -1033,12 +1041,12 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
   }
 
   it('按住按钮：路径箭头收窄到这一下 + 目标侧幽灵态 + 候选呼吸加快；取消回到决策期', () => {
-    // 甲木（阳）：木归一 (1,1)、相生火虚空、对方土可破 -> 候选【破】【强化】【强破】。
+    // 甲木（阳）：木归一 (1,1)、相生火虚空、对方土有阴护体 -> 候选【破】【强化】【强破】。
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -1054,7 +1062,7 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
     expect(preview!.ghost).toEqual({
       player: 'P2',
       element: WuXing.EARTH,
-      yin: -1,
+      yin: 0,
       yang: 0,
     });
     expect(preview!.targetBadge).toEqual({
@@ -1082,7 +1090,7 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -1111,7 +1119,7 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -1212,12 +1220,12 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
     expect(settled).toEqual({ yin: preview.ghost!.yin, yang: preview.ghost!.yang });
   });
 
-  it('强破：幽灵态是两次 -1 的真实结果（先阴后阳），与结算后一致', () => {
+  it('强破：幽灵态是两次独立结算的真实结果（两次都被阴护体挡下），与结算后一致', () => {
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 2, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -1233,8 +1241,9 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
       polarity: Polarity.YANG,
       delta: -1,
     });
+    // 两下都打阴侧护体：阴 2 -> 1 -> 0，净 -2（阳侧 0 不掉血，无第二下贯体）。
     expect(preview.targetBadge).toEqual({ player: 'P2', element: WuXing.EARTH, delta: -2 });
-    expect(preview.ghost).toEqual({ player: 'P2', element: WuXing.EARTH, yin: -1, yang: -1 });
+    expect(preview.ghost).toEqual({ player: 'P2', element: WuXing.EARTH, yin: 0, yang: 0 });
     const settled = scene.turnManager.getState().players.P2.board[WuXing.EARTH];
     expect(settled).toEqual({ yin: preview.ghost!.yin, yang: preview.ghost!.yang });
   });
@@ -1268,19 +1277,19 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
     expect(scene.board.preview?.targetBadge).toBeNull();
   });
 
-  it('强破打双侧已道损的目标：有路径但无幽灵态（核心层见底即止）', () => {
+  it('强破打双侧全空的目标：有路径但无幽灵态（核心层无护体可破、两下都落空）', () => {
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: -1, yang: -1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
     const input = new InputManager(scene);
     scene.start();
     advance(scene, 0.15);
-    // 破被封死，只剩【强化】【强破】。
+    // 普通破不可用（双侧全空），只剩【强化】【强破】。
     expect(scene.actionBar.getButtons().map((button) => button.label)).toEqual([
       '强化 · 木→火',
       '强破 · 攻土',
@@ -1431,11 +1440,11 @@ describe('GameScene：终轮天命揭牌与终局', () => {
     const state = scene.turnManager.getState();
     expect(state.isGameOver).toBe(true);
     expect(scene.phase).toBe('game-over');
-    // 爆发双级作用 + 平衡重调（化 30→160）改变了种子 2 的推演轨迹：
-    // 新局以「五行归元」收场（后手归元获胜），横幅与副文案都不是揭牌定格。
-    expect(state.endReason).toBe('GUI_YUAN');
-    expect(scene.characters.bannerText).toBe('天道通玄 · 遗憾惜败！');
-    expect(scene.characters.bannerSubText).toBe('五行归元');
+    // 血量版规则下种子 2 的新局以「血量归零」收场（天道把玩家血打空获胜），
+    // 横幅与副文案都只反映本局结局，不残留上一局的揭牌定格。
+    expect(state.endReason).toBe('HP_ZERO');
+    expect(scene.characters.bannerText).toBe('气血尽失 · 遗憾惜败！');
+    expect(scene.characters.bannerSubText).toBe('血量归零');
   });
 
   it('非揭牌的常规终局使用胜负横幅', () => {
@@ -1523,12 +1532,12 @@ describe('GameScene：终轮天命揭牌与终局', () => {
  */
 describe('GameScene：归一庆祝由 node:stateChanged 触发', () => {
   it('己方补全归一节点：玩家角色庆祝，天道不动', () => {
-    // 甲木（木·阳）已点亮、木阴虚空 -> 唯一【调息】把木阴 0 -> 1，木节点归一。
+    // 甲木（木·阳）已点亮、木阴虚空；P2 土双侧全空 -> 【破】不可用，唯一【调息】把木阴 0 -> 1，木节点归一。
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 0, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: -1, yang: -1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -1590,7 +1599,7 @@ describe('GameScene：归一庆祝由 node:stateChanged 触发', () => {
   });
 
   it('已归一的节点再抬升一侧（1 -> 2）不重复庆祝', () => {
-    // 甲木（木·阳）与相生火都已归一 (1,1)：P2 土双道损，【破】封死、【强破】净零但可选，
+    // 甲木（木·阳）与相生火都已归一 (1,1)：P2 土双侧全空，【破】不可用、【强破】两下落空但可选，
     // 候选并列【强化】【强破】，点【强化】：消耗木阴，火先阴侧 1 -> 2、再阳侧 1 -> 2 到 (2, 2)。
     // 火节点早已归一，这一手不是「新达成归一」，不该再播庆祝。
     const scene = new GameScene({
@@ -1600,7 +1609,7 @@ describe('GameScene：归一庆祝由 node:stateChanged 触发', () => {
           [WuXing.WOOD]: { yin: 1, yang: 1 },
           [WuXing.FIRE]: { yin: 1, yang: 1 },
         },
-        P2: { [WuXing.EARTH]: { yin: -1, yang: -1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -1623,12 +1632,12 @@ describe('GameScene：归一庆祝由 node:stateChanged 触发', () => {
   });
 
   it('等级下降（1 -> 0）不庆祝：这不是达成归一的时刻', () => {
-    // 甲木归一、P2 土阴侧点亮 (1,-1)：点【破】把土阴侧打回 0。
+    // 甲木归一、P2 土阴护体 (1,0)：点【破】把土阴护体打回 0。
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 1, yang: -1 } },
+        P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -1660,7 +1669,10 @@ describe('GameScene：视口自适应', () => {
       ...FAST_TIMING,
       width: 390,
       height: 844,
-      initialState: gameStateWith({ P1: { [WuXing.WOOD]: { yin: 0, yang: 1 } } }),
+      initialState: gameStateWith({
+        P1: { [WuXing.WOOD]: { yin: 0, yang: 1 } },
+        P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
+      }),
       prng: scriptedPrng([0]),
     });
     scene.start();
@@ -1677,18 +1689,13 @@ describe('GameScene：视口自适应', () => {
     }
     const ctx = new RecordingContext();
     scene.render(ctx.asContext());
-    expect(ctx.texts.some((entry) => /^你 · \d+分$/.test(entry.text))).toBe(true);
-    expect(ctx.texts.some((entry) => /^天道 · \d+分$/.test(entry.text))).toBe(true);
+    expect(ctx.texts.some((entry) => /^你 \d+\/6$/.test(entry.text))).toBe(true);
+    expect(ctx.texts.some((entry) => /^天道 \d+\/7$/.test(entry.text))).toBe(true);
     expect(ctx.texts.filter((entry) => /^归元 \d\/5$/.test(entry.text))).toHaveLength(2);
     for (const redundant of ['左阴 · 右阳', '木示例']) {
       expect(ctx.texts.some((entry) => entry.text === redundant)).toBe(false);
     }
-    expect([LEVEL_LABEL[-1], LEVEL_LABEL[0], LEVEL_LABEL[1], LEVEL_LABEL[2]]).toEqual([
-      '道损',
-      '虚空',
-      '点亮',
-      '加持',
-    ]);
+    expect([LEVEL_LABEL[0], LEVEL_LABEL[1], LEVEL_LABEL[2]]).toEqual(['虚空', '点亮', '加持']);
     tapButton(new InputManager(scene), buttons[1]);
     expect(scene.phase).toBe('flying');
     scene.dispose();
@@ -1793,7 +1800,7 @@ describe('GameScene：端到端对局（模拟时钟 + 真实 TurnManager + 真�
     expect(frames).toBeLessThan(maxFrames);
     expect(state.isGameOver).toBe(true);
     expect(['P1', 'P2', 'DRAW']).toContain(state.winner);
-    expect(['GUI_YUAN', 'MAX_ROUNDS']).toContain(state.endReason);
+    expect(['GUI_YUAN', 'HP_ZERO', 'ROUND_LIMIT']).toContain(state.endReason);
     expect(state.round).toBeGreaterThan(1);
     // 自动流转与人工抉择都真实发生过。
     expect(autoFlowFrames).toBeGreaterThan(0);
@@ -1831,8 +1838,8 @@ describe('GameScene：端到端对局（模拟时钟 + 真实 TurnManager + 真�
     expect(first.round).toBe(second.round);
     expect(first.winner).toBe(second.winner);
     expect(first.endReason).toBe(second.endReason);
-    expect(first.players.P1.score).toBe(second.players.P1.score);
-    expect(first.players.P2.score).toBe(second.players.P2.score);
+    expect(first.players.P1.hp).toBe(second.players.P1.hp);
+    expect(first.players.P2.hp).toBe(second.players.P2.hp);
     expect(first.players.P1.board).toEqual(second.players.P1.board);
     expect(first.players.P2.board).toEqual(second.players.P2.board);
   });
@@ -1863,20 +1870,20 @@ describe('GameScene：端到端对局（模拟时钟 + 真实 TurnManager + 真�
 });
 
 describe('GameScene：可读结算与回合交接', () => {
-  it('落点才更新盘面与比分，结算停留期间保留行动方和天干，之后交接', () => {
+  it('落点才更新盘面与血量投影，结算停留期间保留行动方和天干，之后交接', () => {
     const scene = new GameScene({ ...FAST_TIMING, resultHold: 0.6, prng: scriptedPrng([0, 2]) });
     scene.start();
     advanceUntil(scene, () => scene.phase === 'flying');
     expect(scene.board.getSlot('P1', WuXing.WOOD, Polarity.YANG).level).toBe(0);
     expect(scene.lastAction.visible).toBe(false);
-    expect(scene.characters.scoreOf('P1')).toBe(0);
+    expect(scene.characters.hpOf('P1')).toBe(6);
     expect(scene.characters.round).toBe(1);
     advanceUntil(scene, () => scene.runeFlight.phase === 'impact');
     expect(scene.board.getSlot('P1', WuXing.WOOD, Polarity.YANG).level).toBe(1);
     expect(scene.lastAction.changes).toEqual([
       { player: 'P1', element: WuXing.WOOD, polarity: Polarity.YANG, before: 0, after: 1 },
     ]);
-    expect(scene.characters.scoreOf('P1')).toBe(scene.turnManager.getState().players.P1.score);
+    expect(scene.characters.hpOf('P1')).toBe(scene.turnManager.getState().players.P1.hp);
     expect(scene.characters.round).toBe(1);
     const snapshot = scene.lastAction.title;
     advanceUntil(scene, () => scene.phase === 'result');
@@ -1928,7 +1935,10 @@ describe('GameScene：可读结算与回合交接', () => {
       ...FAST_TIMING,
       width: 460,
       height: 900,
-      initialState: gameStateWith({ P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } } }),
+      initialState: gameStateWith({
+        P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
+        P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
+      }),
       prng: scriptedPrng([0]),
     });
     scene.start();
@@ -2007,7 +2017,7 @@ describe('GameScene：可读结算与回合交接', () => {
           [WuXing.WOOD]: { yin: 1, yang: 0 },
           [WuXing.FIRE]: { yin: 0, yang: 1 },
         },
-        P2: { [WuXing.EARTH]: { yin: -1, yang: -1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
       }),
       prng: scriptedPrng([1]),
     });
@@ -2030,12 +2040,12 @@ describe('GameScene：可读结算与回合交接', () => {
     scene.dispose();
   });
 
-  it('BURST_ATK 命中 (1, 0) 致一侧破盾、另一侧 0 -> -1 道损时稳定触发 opponent hurt 与白闪', () => {
+  it('BURST_ATK 命中：第一下破阴护体、第二下贯体掉血时稳定触发 opponent hurt 与白闪', () => {
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 1, yang: 1 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -2048,10 +2058,12 @@ describe('GameScene：可读结算与回合交接', () => {
     tapButton(input, burstAtk as Button);
 
     advanceUntil(scene, () => scene.runeFlight.phase === 'impact');
+    // 强破两下独立结算：第一下阴护体 1 -> 0，第二下阴已空、打中阳侧本体掉 1 血（盘面不变）。
     expect(scene.turnManager.getState().players.P2.board[WuXing.EARTH]).toEqual({
-      yin: -1,
-      yang: 0,
+      yin: 0,
+      yang: 1,
     });
+    expect(scene.turnManager.getState().players.P2.hp).toBe(6);
     expect(scene.characters.getExpression('P2')).toBe('hurt');
     expect(scene.characters.getHurtFlash('P2')).toBeGreaterThan(0);
     scene.dispose();
@@ -2070,7 +2082,7 @@ describe('GameScene：可读结算与回合交接', () => {
           [WuXing.WOOD]: { yin: 1, yang: 1 },
           [WuXing.FIRE]: { yin: 0, yang: 0 },
         },
-        P2: { [WuXing.EARTH]: { yin: -1, yang: -1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -2109,7 +2121,7 @@ describe('GameScene：可读结算与回合交接', () => {
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 2, yang: 0 } },
       }),
       prng: scriptedPrng([0]),
     });
@@ -2182,7 +2194,7 @@ describe('GameScene：可读结算与回合交接', () => {
       ...FAST_TIMING,
       initialState: gameStateWith({
         P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+        P2: { [WuXing.EARTH]: { yin: 2, yang: 0 } },
       }),
       prng: scriptedPrng([0, 9]),
     });
@@ -2200,11 +2212,11 @@ describe('GameScene：可读结算与回合交接', () => {
     expect(scene.lastAction.isPreview).toBe(true);
     expect(scene.lastAction.currentText).toBe('强化：先耗木阴-1，再增己方火阴+2');
 
-    // 悬停切换【强破 · 攻土】：底部栏同步更新为「强破：先耗木阳-1，再攻敌土阴-1、阳-1」
+    // 悬停切换【强破 · 攻土】：底部栏同步更新为「强破：先耗木阳-1，破敌土阴-2」（两下都被阴护体挡下）
     const burstAtkBtn = scene.actionBar.getButtons().find((b) => b.label === '强破 · 攻土')!;
     const burstAtkPos = buttonScreenPosition(burstAtkBtn);
     input.handlePointerMove(burstAtkPos.x, burstAtkPos.y);
-    expect(scene.lastAction.currentText).toBe('强破：先耗木阳-1，再攻敌土阴-1、阳-1');
+    expect(scene.lastAction.currentText).toBe('强破：先耗木阳-1，破敌土阴-2');
 
     // 移出按钮：清空预览
     input.handlePointerMove(-10, -10);
@@ -2218,7 +2230,7 @@ describe('GameScene：可读结算与回合交接', () => {
     advanceUntil(scene, () => scene.runeFlight.phase === 'impact');
     expect(scene.lastAction.visible).toBe(true);
     expect(scene.lastAction.isPreview).toBe(false);
-    expect(scene.lastAction.currentText).toBe('你用甲 · 强破 ｜ 己木阳 -1、敌土阴 -1、敌土阳 -1');
+    expect(scene.lastAction.currentText).toBe('你用甲 · 强破 ｜ 己木阳 -1、敌土阴 -2');
     expect(scene.lastAction.currentText).not.toContain('处');
 
     // 进入连动新天干（ready）阶段后，旧战报已淡出清空
@@ -2228,10 +2240,13 @@ describe('GameScene：可读结算与回合交接', () => {
   });
 
   it('底部提示栏：悬停【调息】精准显示「调息：己方水阴 +1」', () => {
-    // 壬水（index 8）已点亮水阳、水阴虚空 -> 候选含【调息 · 转阴】
+    // 壬水（index 8）已点亮水阳、水阴虚空 -> 候选【调息 · 转阴】【破 · 攻火】两项，非自动流转。
     const scene = new GameScene({
       ...FAST_TIMING,
-      initialState: gameStateWith({ P1: { [WuXing.WATER]: { yin: 0, yang: 1 } } }),
+      initialState: gameStateWith({
+        P1: { [WuXing.WATER]: { yin: 0, yang: 1 } },
+        P2: { [WuXing.FIRE]: { yin: 1, yang: 0 } },
+      }),
       prng: scriptedPrng([8]),
     });
     const input = new InputManager(scene);
