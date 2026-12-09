@@ -38,7 +38,13 @@ check(
 const declaredNpm = (pkg.packageManager ?? '').split('@')[1];
 let actualNpm = '';
 try {
-  actualNpm = execFileSync('npm', ['-v'], { cwd: root, encoding: 'utf8' }).trim();
+  // Windows 上 `npm` 是 `npm.cmd`，Node 20+ 禁止裸 spawn 批处理文件（ENOENT），必须过 shell。
+  actualNpm = execFileSync('npm', ['-v'], {
+    cwd: root,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  })
+    .trim();
 } catch {
   failures.push('② 跑不了 `npm -v`，无法核对 packageManager。');
 }
