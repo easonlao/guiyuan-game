@@ -504,13 +504,14 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
      *   - 阴侧 = 0 且阳侧 > 0：打中，对手掉 1 血（盘面不变）；
      *   - 双侧均为 0：无有效目标，这一下不产生任何效果（「破」此时不可用）。
      *
-     * `forcedPolarity` 仅供调用方显式指定落点侧；缺省按上面的规则由盘面决定。
+     * 每一下都按当时的盘面判定落点，载荷里的 `polarity` 不参与——
+     * 强破的第二下必须能看到「第一下已打掉护体」，否则就不是独立结算。
      */
-    applyStrikes(targetElement, forcedPolarity, count, readOpponentBoard, patchOpponentNode, opponentBoardBeforeAction) {
+    applyStrikes(targetElement, count, readOpponentBoard, patchOpponentNode, opponentBoardBeforeAction) {
       let damage = 0;
       for (let pass = 0; pass < count; pass++) {
         const targetNode = readOpponentBoard()[targetElement];
-        const polarity = forcedPolarity ?? getMinusTargetPolarity(targetNode);
+        const polarity = getMinusTargetPolarity(targetNode);
         if (polarity === null) {
           break;
         }
@@ -665,7 +666,6 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           const targetElement = OVERCOMING_CYCLE[sourceElement];
           damageDealt += this.applyStrikes(
             targetElement,
-            payload.polarity,
             1,
             () => nextOpponentBoard,
             patchOpponentNode,
@@ -727,7 +727,6 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
           const targetElement = OVERCOMING_CYCLE[sourceElement];
           damageDealt += this.applyStrikes(
             targetElement,
-            payload.polarity,
             BURST_PASSES,
             () => nextOpponentBoard,
             patchOpponentNode,
@@ -1394,8 +1393,12 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     reachKangJi: 30,
     guiyuanProgress: 35,
     breakOpponentGuiYi: 80,
-    /** 每打中对手 1 点血的价值（高于一次点亮，使 AI 既会进攻也会补防）。 */
-    hpDamage: 750,
+    /**
+     * 每打中对手 1 点血的价值取 600：2026-12-09 实测 500 局平衡自对弈为
+     * 归元 54.4% / 血胜 45.6% / 先手 47.2% / 平均 15.48 回合，最贴近 MCTS 的
+     * 48.1% / 51.9% / 49.1% / 16.3 回合；护栏区间以 AI 实测为准，不按 MCTS 定。
+     */
+    hpDamage: 600,
     suppressNode: 30,
     burstExtraTurn: 70,
     scoreDeltaWeight: 1,
@@ -5222,7 +5225,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       ctx.textAlign = "left";
       ctx.font = `bold 12px ${THEME.font}`;
       ctx.fillStyle = THEME.gold;
-      ctx.fillText(`你 ${this._hp.P1}`, p1X + HP_BAR_PADDING, topY + 13);
+      ctx.fillText(`你 ${this._hp.P1}/${this._maxHp.P1}`, p1X + HP_BAR_PADDING, topY + 13);
       ctx.font = `11px ${THEME.font}`;
       ctx.textAlign = "right";
       ctx.fillStyle = P1_COLOR;
@@ -5248,7 +5251,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       ctx.textAlign = "left";
       ctx.font = `bold 12px ${THEME.font}`;
       ctx.fillStyle = P2_COLOR;
-      ctx.fillText(`天道 ${this._hp.P2}`, p2X + HP_BAR_PADDING, topY + 13);
+      ctx.fillText(`天道 ${this._hp.P2}/${this._maxHp.P2}`, p2X + HP_BAR_PADDING, topY + 13);
       ctx.font = `11px ${THEME.font}`;
       ctx.textAlign = "right";
       ctx.fillStyle = MUTED_COLOR;
@@ -8007,7 +8010,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         this.timer = this.aiThinkDelay;
         return;
       }
-      if (actions.length === 1) {
+      if (actions.length === 1 && !isAttackAction(actions[0].actionType)) {
         this.setPhase("auto-pending");
         this.timer = this.autoExecuteDelay;
         this.pendingAction = actions[0];
