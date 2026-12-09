@@ -71,7 +71,7 @@ export interface HdAnimatedAtlas {
 }
 
 export function resolveHdAnimRow(state: CharacterActionState): HdAnimRowKey {
-  if (state === 'cast' || state === 'celebrate' || state === 'win') return 'cast';
+  if (state === 'cast' || state === 'win') return 'cast';
   if (state === 'attack') return 'attack';
   if (state === 'burst') return 'burst';
   if (state === 'hurt' || state === 'lose') return 'hurt';
@@ -100,7 +100,7 @@ export function drawAnimatedCharacterSprite(
   const col = Math.max(0, Math.min(HD_ATLAS_COLUMNS - 1, rawCol));
   const sx = col * atlas.cellWidth;
   const sy = row * atlas.cellHeight;
-  const scale = Math.min((frameWidth - 4) / atlas.cellWidth, (frameHeight - 6) / atlas.cellHeight);
+  const scale = Math.min(frameWidth / atlas.cellWidth, frameHeight / atlas.cellHeight);
   const width = atlas.cellWidth * scale;
   const height = atlas.cellHeight * scale;
   const hoverY = player === 'P2' && state === 'idle' ? Math.sin(tick * 0.05) * 2.5 : 0;
@@ -111,7 +111,7 @@ export function drawAnimatedCharacterSprite(
     atlas.cellWidth,
     atlas.cellHeight,
     frameX + (frameWidth - width) / 2 + (motion?.x ?? 0),
-    frameY + frameHeight - 4 - height + (motion?.y ?? hoverY),
+    frameY + frameHeight - 2 - height + (motion?.y ?? hoverY),
     width,
     height,
   );

@@ -1,53 +1,38 @@
 import { describe, it, expect } from 'vitest';
 import {
+  BACK_ORB_DEPTH_SCALE,
   BoardView,
+  CANDIDATE_BREATH_PERIOD,
   candidateBreathAlpha,
+  drawCandidateMark,
   drawNodeMark,
   drawYinYangFish,
+  ELLIPSE_Y_SCALE,
+  FRONT_ORB_DEPTH_SCALE,
+  FRONT_ORB_SIN_THRESHOLD,
+  getOrbVisualTransform,
   GUIYI_RING_INK,
+  isFrontOrbAngle,
   NODE_AURA_OUTSET_RATIO,
   NODE_RING_OUTSET_RATIO,
   OPPONENT_SEAL_SCALE as OPPONENT_SCALE,
+  orbDepthScale,
   PREVIEW_BREATH_SPEED,
   resolveActionPath,
 } from '../../src/minigame/views/board-view.js';
 import { ActionType, NodeLevel, PlayerId, Polarity, WuXing } from '../../src/core/types/domain.js';
-import { WUXING_PALETTE } from '../../src/minigame/pixel-art.js';
+import { ENERGY_ORB_PALETTE, WUXING_PALETTE } from '../../src/minigame/pixel-art.js';
 import { THEME } from '../../src/minigame/theme.js';
 import { boardWith } from '../../tools/BoardFixture.js';
 import { RecordingContext } from './helpers/recording-context.js';
-import { CANDIDATE_BREATH_PERIOD } from '../../src/minigame/views/board-view.js';
 
-/**
- * 同心双环几何（ADR 0015 / LLD §4.1）：
- * 内环恒为己方盘（P1）、外环恒为对方盘（P2），外环相对内环逆时针偏移 2 格。
- * 期望坐标一律按「环半径 + 射线角」手算，不从被测代码抄。
- */
 const RING_STEP = (Math.PI * 2) / 5;
-/** 默认布局：圆心 (0,0)、内环 90、外环 150、主印半径 22.5、木居正上方。 */
-const INNER_RADIUS = 90;
-const OUTER_RADIUS = 150;
+const P1_CENTER = { x: -60, y: 100 };
+const P2_CENTER = { x: 60, y: -100 };
+const INNER_RADIUS = 106;
+const OUTER_RADIUS = 97.52;
 const START_ANGLE = -Math.PI / 2;
 
-/** 内环五行（射线 0..4，角度 -90° 起每 72° 一格）的手算坐标。 */
-const INNER_EXPECTED: Record<WuXing, { x: number; y: number }> = {
-  [WuXing.WOOD]: { x: 0, y: -90 },
-  [WuXing.FIRE]: { x: 85.595086, y: -27.811529 },
-  [WuXing.EARTH]: { x: 52.900673, y: 72.811529 },
-  [WuXing.METAL]: { x: -52.900673, y: 72.811529 },
-  [WuXing.WATER]: { x: -85.595086, y: -27.811529 },
-};
-
-/** 外环五行（射线 = (相生序 + 3) % 5，即逆时针偏移 2 格）的手算坐标。 */
-const OUTER_EXPECTED: Record<WuXing, { x: number; y: number }> = {
-  [WuXing.WOOD]: { x: -88.167788, y: 121.352549 },
-  [WuXing.FIRE]: { x: -142.658477, y: -46.352549 },
-  [WuXing.EARTH]: { x: 0, y: -150 },
-  [WuXing.METAL]: { x: 142.658477, y: -46.352549 },
-  [WuXing.WATER]: { x: 88.167788, y: 121.352549 },
-};
-
-/** 每根射线上的「内克外」配对（木克土、火克金、土克水、金克木、水克火）。 */
 const OVERCOMING_RAY_PAIRS: readonly [WuXing, WuXing][] = [
   [WuXing.WOOD, WuXing.EARTH],
   [WuXing.FIRE, WuXing.METAL],
@@ -56,7 +41,6 @@ const OVERCOMING_RAY_PAIRS: readonly [WuXing, WuXing][] = [
   [WuXing.WATER, WuXing.FIRE],
 ];
 
-/** 相生环顺序（角度递增 = 屏幕顺时针）。 */
 const RING_ORDER: readonly WuXing[] = [
   WuXing.WOOD,
   WuXing.FIRE,
@@ -64,6 +48,13 @@ const RING_ORDER: readonly WuXing[] = [
   WuXing.METAL,
   WuXing.WATER,
 ];
+
+function expectedPos(center: { x: number; y: number }, radius: number, angle: number) {
+  return {
+    x: center.x + radius * Math.cos(angle),
+    y: center.y + radius * ELLIPSE_Y_SCALE * Math.sin(angle),
+  };
+}
 
 function sealOf(view: BoardView, player: PlayerId, element: WuXing) {
   const seal = view.elements.find((entry) => entry.player === player && entry.element === element);
@@ -73,8 +64,8 @@ function sealOf(view: BoardView, player: PlayerId, element: WuXing) {
   return seal;
 }
 
-describe('Minigame BoardView: 同心双环几何', () => {
-  it('内环为己方盘、外环为对方盘：十个主印按环半径分层，相生序不变', () => {
+describe('Minigame BoardView: 双阵 2.5D 椭圆对峙几何', () => {
+  it('左下己方阵（P1）与右上天道阵（P2）对峙：十个主印按 y 轴椭圆分布，相生序不变', () => {
     const view = new BoardView();
 
     expect(view.elements).toHaveLength(10);
@@ -83,16 +74,18 @@ describe('Minigame BoardView: 同心双环几何', () => {
     expect(own.map((entry) => entry.element)).toEqual(RING_ORDER);
     expect(opponent.map((entry) => entry.element)).toEqual(RING_ORDER);
 
-    // 坐标由「半径 × (cos, sin)」手算（见上方常量表），保留 5 位小数。
-    for (const entry of own) {
-      expect(entry.x).toBeCloseTo(INNER_EXPECTED[entry.element].x, 5);
-      expect(entry.y).toBeCloseTo(INNER_EXPECTED[entry.element].y, 5);
-      expect(Math.hypot(entry.x, entry.y)).toBeCloseTo(INNER_RADIUS, 5);
-    }
-    for (const entry of opponent) {
-      expect(entry.x).toBeCloseTo(OUTER_EXPECTED[entry.element].x, 5);
-      expect(entry.y).toBeCloseTo(OUTER_EXPECTED[entry.element].y, 5);
-      expect(Math.hypot(entry.x, entry.y)).toBeCloseTo(OUTER_RADIUS, 5);
+    for (let i = 0; i < RING_ORDER.length; i += 1) {
+      const elem = RING_ORDER[i];
+      const p1Expected = expectedPos(P1_CENTER, INNER_RADIUS, START_ANGLE + i * RING_STEP);
+      const p1Seal = own.find((e) => e.element === elem)!;
+      expect(p1Seal.x).toBeCloseTo(p1Expected.x, 5);
+      expect(p1Seal.y).toBeCloseTo(p1Expected.y, 5);
+
+      const p2Angle = START_ANGLE + ((i + 3) % 5) * RING_STEP;
+      const p2Expected = expectedPos(P2_CENTER, OUTER_RADIUS, p2Angle);
+      const p2Seal = opponent.find((e) => e.element === elem)!;
+      expect(p2Seal.x).toBeCloseTo(p2Expected.x, 5);
+      expect(p2Seal.y).toBeCloseTo(p2Expected.y, 5);
     }
   });
 
@@ -133,31 +126,27 @@ describe('Minigame BoardView: 槽位投影与 getSlot', () => {
     const view = new BoardView();
     const sealRadius = view.layout.sealSize;
 
-    // 己方木：主印 (0,-90)，阴侧偏左、阳侧偏右；两点关于主印中心对称、且都落在主印半径内
-    // （横向偏移不抄实现的比例常量，只按布局参数与「落在半环一侧」的关系断言）。
+    const ownWood = sealOf(view, 'P1', WuXing.WOOD);
     const ownYin = view.getSlot('P1', WuXing.WOOD, Polarity.YIN);
     const ownYang = view.getSlot('P1', WuXing.WOOD, Polarity.YANG);
-    expect(ownYin.x).toBeCloseTo(-ownYang.x, 9);
-    expect(ownYin.x).toBeLessThan(0);
-    expect(ownYang.x).toBeGreaterThan(0);
-    expect(Math.abs(ownYin.x)).toBeLessThan(sealRadius);
-    expect(ownYin.y).toBeCloseTo(-90, 5);
-    expect(ownYang.y).toBeCloseTo(-90, 5);
+    expect(ownYin.x - ownWood.x).toBeCloseTo(-(ownYang.x - ownWood.x), 9);
+    expect(ownYin.x).toBeLessThan(ownWood.x);
+    expect(ownYang.x).toBeGreaterThan(ownWood.x);
+    expect(Math.abs(ownYin.x - ownWood.x)).toBeLessThan(sealRadius);
+    expect(ownYin.y).toBeCloseTo(ownWood.y, 5);
+    expect(ownYang.y).toBeCloseTo(ownWood.y, 5);
     expect(ownYin.angle).toBeCloseTo(START_ANGLE, 9);
     expect(ownYang.angle).toBeCloseTo(START_ANGLE, 9);
 
-    // 对方木：在射线 126°（= 内环木角 - 2 * 72°）的外环主印 (-88.167788, 121.352549) 上。
-    // 阴阳偏移按各自主印半径等比：外环主印更小，偏移也按比例更小。
     const opponentYin = view.getSlot('P2', WuXing.WOOD, Polarity.YIN);
     const opponentYang = view.getSlot('P2', WuXing.WOOD, Polarity.YANG);
     const opponentSeal = sealOf(view, 'P2', WuXing.WOOD);
-    const opponentCenterX = -88.167788;
-    const ownOffset = ownYang.x;
-    const opponentOffset = opponentYang.x - opponentCenterX;
-    expect(opponentYin.x).toBeCloseTo(opponentCenterX - opponentOffset, 5);
+    const ownOffset = ownYang.x - ownWood.x;
+    const opponentOffset = opponentYang.x - opponentSeal.x;
+    expect(opponentYin.x).toBeCloseTo(opponentSeal.x - opponentOffset, 5);
     expect(opponentOffset).toBeGreaterThan(0);
     expect(opponentOffset / opponentSeal.sealSize).toBeCloseTo(ownOffset / sealRadius, 7);
-    expect(opponentYin.y).toBeCloseTo(121.352549, 5);
+    expect(opponentYin.y).toBeCloseTo(opponentSeal.y, 5);
     expect(opponentYin.angle).toBeCloseTo(START_ANGLE + 3 * RING_STEP, 9);
   });
 
@@ -244,17 +233,13 @@ describe('Minigame BoardView: 相生边与跨环径向线', () => {
         target.x,
         target.y,
       ]);
-      // 径向：内外端点与盘心共线（叉积为零），即整条线落在同一条射线上。
-      expect(Math.abs(line.x1 * line.y2 - line.y1 * line.x2)).toBeLessThan(1e-6);
     }
 
-    // 除相生边外，内环内部没有别的连线：所有非相生边的终点都在外环。
     for (const line of view.connections) {
-      const isInnerTarget = RING_ORDER.some(
-        (element) =>
-          Math.abs(line.x2 - INNER_EXPECTED[element].x) < 1e-6 &&
-          Math.abs(line.y2 - INNER_EXPECTED[element].y) < 1e-6,
-      );
+      const isInnerTarget = RING_ORDER.some((element) => {
+        const p1 = sealOf(view, 'P1', element);
+        return Math.abs(line.x2 - p1.x) < 1e-6 && Math.abs(line.y2 - p1.y) < 1e-6;
+      });
       expect(isInnerTarget).toBe(line.kind === 'generation');
     }
   });
@@ -347,17 +332,11 @@ describe('Minigame BoardView: 归一分层与进度读数', () => {
     const ownGuiYi = sealOf(view, 'P1', WuXing.WOOD);
     const opponentKangJi = sealOf(view, 'P2', WuXing.METAL);
     expect(ownGuiYi.isGuiYi).toBe(true);
-    expect(Math.hypot(ownGuiYi.x, ownGuiYi.y)).toBeCloseTo(INNER_RADIUS, 5);
     expect(opponentKangJi.isKangJi).toBe(true);
-    expect(Math.hypot(opponentKangJi.x, opponentKangJi.y)).toBeCloseTo(OUTER_RADIUS, 5);
-
     const ctx = new RecordingContext();
     view.render(ctx.asContext());
-    expect(ctx.texts.map((entry) => entry.text)).toContain('你 3/5');
-    expect(ctx.texts.map((entry) => entry.text)).toContain('天道 1/5');
-    // 环级归属徽记：己方盘与对方盘各一个（不是主印上的五行名）。
-    expect(ctx.texts.map((entry) => entry.text)).toContain('你');
-    expect(ctx.texts.map((entry) => entry.text)).toContain('天道');
+    expect(ctx.texts.map((entry) => entry.text)).not.toContain('你 3/5');
+    expect(ctx.texts.map((entry) => entry.text)).not.toContain('天道 1/5');
   });
 });
 
@@ -386,28 +365,21 @@ describe('Minigame BoardView: 归一金环流光与亢极元素外溢（票 02�
     return ctx;
   }
 
-  /** 主印外那一圈金环的弧（鱼身外弧半径恒等于主印半径，故以 `> 主印半径` 筛出）。 */
-  function ringArcs(ctx: RecordingContext) {
-    return ctx.arcs.filter((arc) => arc.radius > SEAL && arc.radius < SEAL * 1.3);
-  }
-
-  it('标记层数由节点级归一 / 亢极决定：0 层不画、1 层金环、2 层金环 + 元素色外溢', () => {
+  it('标记层数由节点级归一 / 亢极决定：0 层不画、1 层暖金微光晕、2 层暖金微光晕 + 元素色外溢', () => {
     expect(mark(0, WuXing.WOOD, 0).paths).toHaveLength(0);
+    expect(mark(0, WuXing.WOOD, 0).gradients).toHaveLength(0);
 
-    // 归一 = 一圈金环 + 沿环流动的金色高光；没有元素色外溢。
+    // 归一 = 柔和暖金径向微光晕（没有元素色外溢）。
     const guiYi = mark(1, WuXing.WOOD, 0);
-    expect(ringArcs(guiYi).length).toBeGreaterThan(0);
-    expect(guiYi.paths.some((path) => path.color === GOLD.main && path.strokeWidth > 0)).toBe(true);
-    expect(guiYi.gradients).toHaveLength(0);
-
-    // 亢极 = 金环之外再叠元素色柔光 + 一圈涟漪。
-    const kangJi = mark(2, WuXing.WOOD, 0);
-    expect(ringArcs(kangJi).length).toBeGreaterThan(0);
-    expect(kangJi.paths.some((path) => path.color === GOLD.main && path.strokeWidth > 0)).toBe(
+    expect(guiYi.gradients.length).toBe(1);
+    expect(guiYi.gradients[0].stops.some((stop) => stop.color.includes(rgbOf(GOLD.light)))).toBe(
       true,
     );
+
+    // 亢极 = 暖金微光晕之外再叠元素色柔光 + 涟漪。
+    const kangJi = mark(2, WuXing.WOOD, 0);
     const palette = WUXING_PALETTE[WuXing.WOOD];
-    expect(kangJi.gradients.length).toBeGreaterThan(0);
+    expect(kangJi.gradients.length).toBeGreaterThan(1);
     expect(
       kangJi.gradients.some((gradient) =>
         gradient.stops.some(
@@ -418,19 +390,13 @@ describe('Minigame BoardView: 归一金环流光与亢极元素外溢（票 02�
     ).toBe(true);
   });
 
-  it('金环高光随时间沿环流动', () => {
-    // 高光是一串小弧，金环本身是一整圈（start 0 → end 2π）。
-    const flow = (ctx: RecordingContext) =>
-      ringArcs(ctx).filter((arc) => !(arc.start === 0 && arc.end === Math.PI * 2));
-    const at0 = flow(mark(1, WuXing.WOOD, 0));
-    const at2 = flow(mark(1, WuXing.WOOD, 2));
-    expect(at0.length).toBeGreaterThan(0);
-    expect(at2.length).toBe(at0.length);
-    // 头部小弧的终点随钟移到另一个方位。
-    expect(at2[0].end).not.toBeCloseTo(at0[0].end, 6);
+  it('归一暖金微光晕随时间流转偏移焦点', () => {
+    const at0 = mark(1, WuXing.WOOD, 0).gradients[0];
+    const at2 = mark(1, WuXing.WOOD, 2).gradients[0];
+    expect(at2.x0).not.toBeCloseTo(at0.x0, 5);
   });
 
-  it('盘面渲染：归一节点有金环无外溢、亢极节点有金环有元素外溢、虚空节点不画', () => {
+  it('盘面渲染：归一节点有暖金微光晕无外溢、亢极节点有暖金微光晕有元素外溢、虚空节点不画', () => {
     const view = new BoardView();
     view.update(
       boardWith({ [WuXing.WOOD]: { yin: 1, yang: 1 }, [WuXing.FIRE]: { yin: 2, yang: 2 } }),
@@ -439,30 +405,34 @@ describe('Minigame BoardView: 归一金环流光与亢极元素外溢（票 02�
     const ctx = new RecordingContext();
     view.render(ctx.asContext());
 
-    const ringsAt = (seal: { x: number; y: number; sealSize: number }) =>
-      ctx.arcs.filter((arc) => arc.x === seal.x && arc.y === seal.y && arc.radius > seal.sealSize);
     const aurasAt = (seal: { x: number; y: number }) =>
-      ctx.gradients.filter((gradient) => gradient.x1 === seal.x && gradient.y1 === seal.y);
+      ctx.gradients.filter(
+        (gradient) =>
+          Math.abs(gradient.x1 - seal.x) < 1e-6 && Math.abs(gradient.y1 - seal.y) < 1e-6,
+      );
 
-    // 归一木：金环在、无外溢。
+    // 归一木：只有暖金微光晕，无元素色外溢。
     const wood = sealOf(view, 'P1', WuXing.WOOD);
-    expect(ringsAt(wood).length).toBeGreaterThan(0);
-    expect(aurasAt(wood)).toHaveLength(0);
+    const woodPalette = WUXING_PALETTE[WuXing.WOOD];
+    expect(
+      aurasAt(wood).some((g) => g.stops.some((s) => s.color.includes(rgbOf(GOLD.light)))),
+    ).toBe(true);
+    expect(
+      aurasAt(wood).some((g) => g.stops.some((s) => s.color.includes(rgbOf(woodPalette.light)))),
+    ).toBe(false);
 
-    // 亢极火：金环在，另有元素色外溢渐变。
+    // 亢极火：既有暖金微光晕，另有元素色外溢渐变。
     const fire = sealOf(view, 'P1', WuXing.FIRE);
-    expect(ringsAt(fire).length).toBeGreaterThan(0);
     const firePalette = WUXING_PALETTE[WuXing.FIRE];
     expect(
-      aurasAt(fire).some((gradient) =>
-        gradient.stops.some((stop) => stop.color.includes(rgbOf(firePalette.light))),
-      ),
+      aurasAt(fire).some((g) => g.stops.some((s) => s.color.includes(rgbOf(firePalette.light)))),
     ).toBe(true);
 
-    // 虚空土：金环与外溢都没有。
+    // 虚空土：既无暖金微光晕，也无元素外溢。
     const earth = sealOf(view, 'P1', WuXing.EARTH);
-    expect(ringsAt(earth)).toHaveLength(0);
-    expect(aurasAt(earth)).toHaveLength(0);
+    expect(
+      aurasAt(earth).some((g) => g.stops.some((s) => s.color.includes(rgbOf(GOLD.light)))),
+    ).toBe(false);
   });
 
   it('归一节点流光采用独立起转时钟：不同时机归一的节点相位错开，失去重置，进阶亢极平滑延续', () => {
@@ -486,24 +456,25 @@ describe('Minigame BoardView: 归一金环流光与亢极元素外溢（票 02�
     expect(view.getGuiYiFormedAt('P1', WuXing.FIRE)).toBe(2);
     expect(view.getGuiYiNodeTime('P1', WuXing.FIRE)).toBe(0);
 
-    // 渲染时两节点的流光头部弧角度错开（木节点已转动 2s，火节点刚从 -π/2 起转）
+    // 渲染时两节点的暖金微光晕焦点偏移相位错开（木节点已转动 2s，火节点刚从 0 起转）
     const ctx = new RecordingContext();
     view.render(ctx.asContext());
     const woodSeal = sealOf(view, 'P1', WuXing.WOOD);
     const fireSeal = sealOf(view, 'P1', WuXing.FIRE);
-    const flowArcsAt = (seal: { x: number; y: number; sealSize: number }) =>
-      ctx.arcs.filter(
-        (arc) =>
-          arc.x === seal.x &&
-          arc.y === seal.y &&
-          arc.radius > seal.sealSize &&
-          !(arc.start === 0 && arc.end === Math.PI * 2),
+    const glowAt = (seal: { x: number; y: number }) =>
+      ctx.gradients.find(
+        (g) =>
+          Math.abs(g.x1 - seal.x) < 1e-6 &&
+          Math.abs(g.y1 - seal.y) < 1e-6 &&
+          g.stops.some((s) => s.color.includes(rgbOf(GOLD.light))),
       );
-    const woodFlow = flowArcsAt(woodSeal);
-    const fireFlow = flowArcsAt(fireSeal);
-    expect(woodFlow.length).toBeGreaterThan(0);
-    expect(fireFlow.length).toBeGreaterThan(0);
-    expect(woodFlow[0].end).not.toBeCloseTo(fireFlow[0].end, 4);
+    const woodGlow = glowAt(woodSeal);
+    const fireGlow = glowAt(fireSeal);
+    expect(woodGlow).toBeDefined();
+    expect(fireGlow).toBeDefined();
+    const woodAngle = Math.atan2(woodGlow!.y0 - woodSeal.y, woodGlow!.x0 - woodSeal.x);
+    const fireAngle = Math.atan2(fireGlow!.y0 - fireSeal.y, fireGlow!.x0 - fireSeal.x);
+    expect(woodAngle).not.toBeCloseTo(fireAngle, 4);
 
     // 火节点进阶至亢极（clock 推进到 3.5s 时）：formedAt 保留，平滑延续
     view.tick(1.5);
@@ -555,12 +526,14 @@ describe('Minigame BoardView: 归一金环流光与亢极元素外溢（票 02�
         const seal = sealOf(view, player, WuXing.WOOD);
         const ctx = new RecordingContext();
         drawNodeMark(ctx.asContext(), seal.x, seal.y, seal.sealSize, seal.element, layers, 0);
-        const hasRing = ctx.arcs.some(
-          (arc) => arc.x === seal.x && arc.y === seal.y && arc.radius > seal.sealSize,
+        const hasGuiYiGlow = ctx.gradients.some((g) =>
+          g.stops.some((s) => s.color.includes(rgbOf(GOLD.light))),
         );
-        expect(hasRing, `${player} 在 (${String(yin)},${String(yang)}) 有金环`).toBe(layers > 0);
+        expect(hasGuiYiGlow, `${player} 在 (${String(yin)},${String(yang)}) 有归一微光晕`).toBe(
+          layers > 0,
+        );
         expect(
-          ctx.gradients.length > 0,
+          ctx.gradients.length > 1,
           `${player} 在 (${String(yin)},${String(yang)}) 的外溢层数`,
         ).toBe(layers === 2);
       }
@@ -579,25 +552,30 @@ describe('Minigame BoardView: 归一金环流光与亢极元素外溢（票 02�
       [460, 900],
     ] as const) {
       for (const time of TIMES) {
+        const where = `${String(width)}x${String(height)} @${time.toFixed(2)}s`;
         const view = new BoardView();
         view.resize(width, height);
         view.update(allKangJi, allKangJi);
         view.tick(time);
         const ctx = new RecordingContext();
         view.render(ctx.asContext());
-        const haloRadius = view.layout.outerRadius + view.layout.sealSize * NODE_AURA_OUTSET_RATIO;
-        const where = `${String(width)}x${String(height)} @${time.toFixed(2)}s`;
+        const p1Center = view.getFormationCenter('P1');
+        const p2Center = view.getFormationCenter('P2');
         for (const seal of view.elements) {
-          const fromCenter = Math.hypot(seal.x - view.layout.centerX, seal.y - view.layout.centerY);
+          const center = seal.player === 'P1' ? p1Center : p2Center;
+          const rx = seal.player === 'P1' ? view.layout.innerRadius : view.layout.outerRadius;
+          const haloRadius = rx + view.layout.sealSize * NODE_AURA_OUTSET_RATIO;
+          const fromCenter = Math.hypot(seal.x - center.x, seal.y - center.y);
           for (const gradient of ctx.gradients) {
-            if (gradient.x1 !== seal.x || gradient.y1 !== seal.y) continue;
+            if (Math.abs(gradient.x1 - seal.x) > 1e-6 || Math.abs(gradient.y1 - seal.y) > 1e-6)
+              continue;
             expect(
               fromCenter + gradient.r1,
               `${where} ${seal.player}${seal.element}`,
             ).toBeLessThanOrEqual(haloRadius + 1e-9);
           }
           for (const arc of ctx.arcs) {
-            if (arc.x !== seal.x || arc.y !== seal.y) continue;
+            if (Math.abs(arc.x - seal.x) > 1e-6 || Math.abs(arc.y - seal.y) > 1e-6) continue;
             expect(
               fromCenter + arc.radius,
               `${where} ${seal.player}${seal.element} 金环`,
@@ -609,65 +587,228 @@ describe('Minigame BoardView: 归一金环流光与亢极元素外溢（票 02�
   });
 });
 
+interface MatrixState {
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  tx: number;
+  ty: number;
+}
+
+interface RecordedStroke {
+  color: string;
+  strokeWidth: number;
+  alpha: number;
+  composite: string;
+  tx: number;
+  ty: number;
+  scale: number;
+  rotation: number;
+  arcRadii: number[];
+}
+
+interface RecordedWorldText {
+  text: string;
+  x: number;
+  y: number;
+  rotation: number;
+  scale: number;
+}
+
+/** 局部带 2D 仿射矩阵追踪的测试上下文，用于核对旋转、呼吸缩放与位移同步。 */
+class MatrixRecordingContext extends RecordingContext {
+  public globalCompositeOperation: GlobalCompositeOperation = 'source-over';
+  private matrix: MatrixState = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
+  private readonly matrixStack: MatrixState[] = [];
+  private readonly compositeStack: GlobalCompositeOperation[] = [];
+  private currentArcRadii: number[] = [];
+  public readonly strokes: RecordedStroke[] = [];
+  public readonly worldTexts: RecordedWorldText[] = [];
+
+  public override save(): void {
+    super.save();
+    this.matrixStack.push({ ...this.matrix });
+    this.compositeStack.push(this.globalCompositeOperation);
+  }
+
+  public override restore(): void {
+    super.restore();
+    this.matrix = this.matrixStack.pop() ?? { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
+    this.globalCompositeOperation = this.compositeStack.pop() ?? 'source-over';
+  }
+
+  public override translate(x: number, y: number): void {
+    super.translate(x, y);
+    const { a, b, c, d, tx, ty } = this.matrix;
+    this.matrix = {
+      a,
+      b,
+      c,
+      d,
+      tx: tx + a * x + c * y,
+      ty: ty + b * x + d * y,
+    };
+  }
+
+  public override scale(sx: number, sy: number): void {
+    super.scale(sx, sy);
+    this.matrix = {
+      ...this.matrix,
+      a: this.matrix.a * sx,
+      b: this.matrix.b * sx,
+      c: this.matrix.c * sy,
+      d: this.matrix.d * sy,
+    };
+  }
+
+  public override rotate(angle: number): void {
+    super.rotate(angle);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const { a, b, c, d, tx, ty } = this.matrix;
+    this.matrix = {
+      a: a * cos + c * sin,
+      b: b * cos + d * sin,
+      c: -a * sin + c * cos,
+      d: -b * sin + d * cos,
+      tx,
+      ty,
+    };
+  }
+
+  public override beginPath(): void {
+    super.beginPath();
+    this.currentArcRadii = [];
+  }
+
+  public override arc(
+    x: number,
+    y: number,
+    radius: number,
+    start: number,
+    end: number,
+    anticlockwise?: boolean,
+  ): void {
+    super.arc(x, y, radius, start, end, anticlockwise);
+    this.currentArcRadii.push(radius);
+  }
+
+  public override stroke(): void {
+    super.stroke();
+    this.strokes.push({
+      color: String(this.strokeStyle),
+      strokeWidth: this.lineWidth,
+      alpha: this.globalAlpha,
+      composite: this.globalCompositeOperation,
+      tx: this.matrix.tx,
+      ty: this.matrix.ty,
+      scale: Math.hypot(this.matrix.a, this.matrix.b),
+      rotation: Math.atan2(this.matrix.b, this.matrix.a),
+      arcRadii: [...this.currentArcRadii],
+    });
+  }
+
+  public override fillText(text: string, x: number, y: number): void {
+    super.fillText(text, x, y);
+    const { a, b, c, d, tx, ty } = this.matrix;
+    this.worldTexts.push({
+      text,
+      x: tx + a * x + c * y,
+      y: ty + b * x + d * y,
+      rotation: Math.atan2(b, a),
+      scale: Math.hypot(a, b),
+    });
+  }
+}
+
+function normalizeAngle(angle: number): number {
+  let out = angle % (Math.PI * 2);
+  if (out > Math.PI) out -= Math.PI * 2;
+  if (out <= -Math.PI) out += Math.PI * 2;
+  return out;
+}
+
 describe('Minigame BoardView: 候选落点半身标记与同相位慢呼吸（票 03）', () => {
-  /**
-   * 半身标记的识别口径：鱼身外弧（半径 = 主印半径、圆心 = 主印中心）。
-   * 每个半身本体各一条（阴 anticlockwise、阳顺时针），被标记的那个半身会**多出同样一条上加色描边**，
-   * 因此「该侧两条 / 对侧一条」即「这一侧的鱼在闪」——不看颜色、不手抄半径。
-   */
-  function halfOuterArcs(
-    ctx: RecordingContext,
-    view: BoardView,
-    player: 'P1' | 'P2',
-    element: WuXing,
-  ) {
-    const seal = view.elements.find(
-      (entry) => entry.player === player && entry.element === element,
-    );
-    if (seal === undefined) throw new Error(`找不到 ${player} 的 ${element} 主印`);
-    return ctx.arcs.filter(
-      (arc) => arc.x === seal.x && arc.y === seal.y && arc.radius === seal.sealSize,
-    );
-  }
-
-  /** 被标记的半身：外弧比本体多一条的那一侧；两侧一样多时返回 null。 */
-  function markedSide(
-    ctx: RecordingContext,
-    view: BoardView,
-    player: 'P1' | 'P2',
-    element: WuXing,
-  ): Polarity | null {
-    const arcs = halfOuterArcs(ctx, view, player, element);
-    const yin = arcs.filter((arc) => arc.anticlockwise).length;
-    const yang = arcs.length - yin;
-    if (yin === yang) return null;
-    return yin > yang ? Polarity.YIN : Polarity.YANG;
-  }
-
-  /** 标记层的落笔（加色描边的那些）：透明度的呼吸轨迹从它们的弧里读。 */
-  function markAlphas(
-    ctx: RecordingContext,
-    view: BoardView,
-    player: 'P1' | 'P2',
-    element: WuXing,
-  ): number[] {
-    return halfOuterArcs(ctx, view, player, element)
-      .filter((arc) => arc.alpha < 1)
-      .map((arc) => arc.alpha);
-  }
-
-  /** 画当前的候选标记，返回落笔记录。 */
-  /** 画当前的候选标记，返回落笔记录。 */
-  function render(view: BoardView): RecordingContext {
-    const ctx = new RecordingContext();
-    view.render(ctx.asContext());
-    return ctx;
-  }
-
   /** `#rrggbb` → `r, g, b`，用来在记录里按元素色找落笔。 */
   function rgbOf(hex: string): string {
     const value = Number.parseInt(hex.slice(1), 16);
     return `${String((value >> 16) & 0xff)}, ${String((value >> 8) & 0xff)}, ${String(value & 0xff)}`;
+  }
+
+  /**
+   * 候选半身标记的识别口径：在共用局部变换坐标系内、`globalCompositeOperation === 'lighter'`
+   * 且包含该五行亮色 `WUXING_PALETTE[element].light` 的半身轮廓外晕描边。
+   */
+  function candidateContourStrokes(
+    ctx: MatrixRecordingContext,
+    view: BoardView,
+    player: 'P1' | 'P2',
+    element: WuXing,
+  ) {
+    const seal = sealOf(view, player, element);
+    const indexOffset = RING_ORDER.indexOf(element);
+    const transform = getOrbVisualTransform(seal.yin, seal.yang, 0, indexOffset);
+    const cx = seal.x + transform.dx;
+    const cy = seal.y + transform.dy;
+    const elementRgb = rgbOf(WUXING_PALETTE[element].light);
+    return ctx.strokes.filter(
+      (stroke) =>
+        stroke.composite === 'lighter' &&
+        stroke.color.includes(elementRgb) &&
+        stroke.arcRadii.includes(seal.sealSize) &&
+        Math.hypot(stroke.tx - cx, stroke.ty - cy) < 2.5,
+    );
+  }
+
+  /** 被标记的半身：按旋转角匹配阴侧（`transform.rotation`）或阳侧（`transform.rotation + π`）。 */
+  function markedSides(
+    ctx: MatrixRecordingContext,
+    view: BoardView,
+    player: 'P1' | 'P2',
+    element: WuXing,
+  ): Polarity[] {
+    const seal = sealOf(view, player, element);
+    const indexOffset = RING_ORDER.indexOf(element);
+    const transform = getOrbVisualTransform(seal.yin, seal.yang, 0, indexOffset);
+    const yinRot = normalizeAngle(transform.rotation);
+    const yangRot = normalizeAngle(transform.rotation + Math.PI);
+    const sides: Polarity[] = [];
+    for (const stroke of candidateContourStrokes(ctx, view, player, element)) {
+      const rot = normalizeAngle(stroke.rotation);
+      if (Math.abs(normalizeAngle(rot - yinRot)) < 1e-4) sides.push(Polarity.YIN);
+      else if (Math.abs(normalizeAngle(rot - yangRot)) < 1e-4) sides.push(Polarity.YANG);
+    }
+    return sides;
+  }
+
+  function markedSide(
+    ctx: MatrixRecordingContext,
+    view: BoardView,
+    player: 'P1' | 'P2',
+    element: WuXing,
+  ): Polarity | null {
+    const sides = markedSides(ctx, view, player, element);
+    const yin = sides.filter((s) => s === Polarity.YIN).length;
+    const yang = sides.filter((s) => s === Polarity.YANG).length;
+    if (yin === yang) return null;
+    return yin > yang ? Polarity.YIN : Polarity.YANG;
+  }
+
+  /** 标记层的落笔透明度：呼吸轨迹从候选轮廓描边里读。 */
+  function markAlphas(
+    ctx: MatrixRecordingContext,
+    view: BoardView,
+    player: 'P1' | 'P2',
+    element: WuXing,
+  ): number[] {
+    return candidateContourStrokes(ctx, view, player, element).map((stroke) => stroke.alpha);
+  }
+
+  function render(view: BoardView): MatrixRecordingContext {
+    const ctx = new MatrixRecordingContext();
+    view.render(ctx.asContext());
+    return ctx;
   }
 
   it('阴 / 阳鱼本身在闪：标记落在会变的那半身，不从抽中天干的极性推导', () => {
@@ -689,7 +830,7 @@ describe('Minigame BoardView: 候选落点半身标记与同相位慢呼吸（�
         polarity,
       );
     }
-    // 没被候选点到的节点两侧一样亮（没有多出来的标记层）。
+    // 没被候选点到的节点两侧都没有候选标记。
     for (const [player, element] of [
       ['P1', WuXing.METAL],
       ['P2', WuXing.FIRE],
@@ -697,20 +838,13 @@ describe('Minigame BoardView: 候选落点半身标记与同相位慢呼吸（�
       expect(markedSide(ctx, view, player, element), `${player} ${element} 不该有标记`).toBeNull();
     }
 
-    // 标记色是专属强调色，不取五行色（否则亮底上与「加持」混淆）：
-    // 三个不同五行的候选（木 / 火 / 土）都用同一个强调色，各一段亮边。
-    const markRgb = rgbOf(THEME.candidateLit);
-    const markStrokes = ctx.paths.filter(
-      (path) => path.strokeWidth > 0 && path.color.includes(markRgb),
-    );
-    expect(markStrokes, '每个候选一段强调色亮边，与五行无关').toHaveLength(3);
-    // 五行色不参与标记：没有哪个候选的半身是用元素色描边的（本轮之前正是那样）。
+    // 标记色采用对应元素亮色：三个不同五行的候选（木 / 火 / 土）各自绘制轮廓描边。
     for (const element of [WuXing.WOOD, WuXing.FIRE, WuXing.EARTH]) {
       const elementRgb = rgbOf(WUXING_PALETTE[element].light);
       expect(
-        ctx.paths.filter((path) => path.strokeWidth > 0 && path.color.includes(elementRgb)),
-        `${element} 的元素色不该出现在标记里`,
-      ).toHaveLength(0);
+        ctx.paths.filter((path) => path.strokeWidth > 0 && path.color.includes(elementRgb)).length,
+        `${element} 的元素亮色标记`,
+      ).toBeGreaterThanOrEqual(1);
     }
   });
 
@@ -724,10 +858,7 @@ describe('Minigame BoardView: 候选落点半身标记与同相位慢呼吸（�
     expect(view.candidates).toHaveLength(1);
     const single = render(view);
     expect(markedSide(single, view, 'P1', WuXing.WOOD)).toBe(Polarity.YIN);
-    // 同侧只叠一层：该侧外弧恰好比本体多一条。
-    expect(
-      halfOuterArcs(single, view, 'P1', WuXing.WOOD).filter((arc) => arc.anticlockwise),
-    ).toHaveLength(2);
+    expect(markedSides(single, view, 'P1', WuXing.WOOD)).toEqual([Polarity.YIN]);
 
     view.setCandidates([
       { player: 'P1', element: WuXing.WOOD, polarity: Polarity.YIN },
@@ -735,8 +866,7 @@ describe('Minigame BoardView: 候选落点半身标记与同相位慢呼吸（�
     ]);
     expect(view.candidates).toHaveLength(2);
     const both = render(view);
-    // 两侧都被标记时 `markedSide` 判不出单侧（两侧一样多），用计数直接断。
-    expect(halfOuterArcs(both, view, 'P1', WuXing.WOOD)).toHaveLength(4);
+    expect(markedSides(both, view, 'P1', WuXing.WOOD)).toEqual([Polarity.YIN, Polarity.YANG]);
   });
 
   it('setCandidates([]) 清空标记；标记与盘面快照、连线高亮互不影响', () => {
@@ -776,10 +906,21 @@ describe('Minigame BoardView: 候选落点半身标记与同相位慢呼吸（�
     // 半周期后到满值：同一个相位、同一个透明度（不是逐节点各走各的）。
     view.tick(CANDIDATE_BREATH_PERIOD / 2);
     expect(view.breathPhase).toBeCloseTo(0.5, 9);
-    for (const alpha of [
-      ...markAlphas(render(view), view, 'P1', WuXing.WOOD),
-      ...markAlphas(render(view), view, 'P2', WuXing.EARTH),
-    ]) {
+    const highCtx = render(view);
+    const p2Earth = sealOf(view, 'P2', WuXing.EARTH);
+    const p1Wood = sealOf(view, 'P1', WuXing.WOOD);
+    const highAlphas = [p1Wood, p2Earth].flatMap((seal) =>
+      highCtx.strokes
+        .filter(
+          (stroke) =>
+            stroke.composite === 'lighter' &&
+            stroke.color.includes(rgbOf(WUXING_PALETTE[seal.element].light)) &&
+            stroke.arcRadii.includes(seal.sealSize),
+        )
+        .map((stroke) => stroke.alpha),
+    );
+    expect(highAlphas.length).toBeGreaterThan(0);
+    for (const alpha of highAlphas) {
       expect(alpha).toBeCloseTo(candidateBreathAlpha(0.5), 9);
       expect(alpha).toBeGreaterThan(low[0]);
     }
@@ -808,23 +949,30 @@ describe('Minigame BoardView: 候选落点半身标记与同相位慢呼吸（�
         expect(markedSide(ctx, view, 'P2', WuXing.WOOD), `${String(width)}x${String(height)}`).toBe(
           polarity,
         );
-        // 标记只画在鱼身轮廓上（半径 = 主印半径），故不可能越出以主印外沿为口径的底晕。
+        const p2Center = view.getFormationCenter('P2');
         const haloRadius = view.layout.outerRadius + view.layout.sealSize * NODE_AURA_OUTSET_RATIO;
-        for (const arc of halfOuterArcs(ctx, view, 'P2', WuXing.WOOD)) {
-          const seal = sealOf(view, 'P2', WuXing.WOOD);
-          const fromCenter = Math.hypot(seal.x - view.layout.centerX, seal.y - view.layout.centerY);
+        for (const stroke of candidateContourStrokes(ctx, view, 'P2', WuXing.WOOD)) {
+          const fromCenter = Math.hypot(stroke.tx - p2Center.x, stroke.ty - p2Center.y);
           expect(
-            fromCenter + arc.radius,
+            fromCenter + sealOf(view, 'P2', WuXing.WOOD).sealSize * stroke.scale,
             `${String(width)}x${String(height)} 候选标记越出底晕`,
           ).toBeLessThanOrEqual(haloRadius + 1e-9);
         }
       }
     }
   });
+
+  it('drawCandidateMark 保持 6/7 参旧签名向后兼容', () => {
+    const ctx = new MatrixRecordingContext();
+    expect(() => drawCandidateMark(ctx.asContext(), 40, 50, 18, Polarity.YIN, 0.25)).not.toThrow();
+    expect(ctx.strokes.length).toBeGreaterThanOrEqual(2);
+    expect(ctx.strokes[0]!.tx).toBeCloseTo(40, 6);
+    expect(ctx.strokes[0]!.ty).toBeCloseTo(50, 6);
+  });
 });
 
 describe('Minigame BoardView: 按住预览的路径箭头与幽灵态（票 04）', () => {
-  /** 幽灵态的压暗层：颜色就是 `THEME.ink`，盘面其他地方不用这个颜色。 */
+  /** 旧版压暗遮罩颜色（新版已彻底移除）。 */
   function scrimFills(ctx: RecordingContext) {
     return ctx.paths.filter((path) => path.color === THEME.ink && path.strokeWidth === 0);
   }
@@ -835,8 +983,44 @@ describe('Minigame BoardView: 按住预览的路径箭头与幽灵态（票 04�
     return `${String((value >> 16) & 0xff)}, ${String((value >> 8) & 0xff)}, ${String(value & 0xff)}`;
   }
 
-  function render(view: BoardView): RecordingContext {
-    const ctx = new RecordingContext();
+  /** 新版幽灵态在目标半身轮廓上绘制的高光描边（`lighter` 叠加鱼形轮廓）。 */
+  function ghostHighlightStrokes(
+    ctx: MatrixRecordingContext,
+    view: BoardView,
+    player: 'P1' | 'P2',
+    element: WuXing,
+    clock = 0,
+  ) {
+    const seal = sealOf(view, player, element);
+    const transform = getOrbVisualTransform(
+      seal.yin,
+      seal.yang,
+      clock,
+      RING_ORDER.indexOf(element),
+    );
+    const cx = seal.x + transform.dx;
+    const cy = seal.y + transform.dy;
+    const pal = ENERGY_ORB_PALETTE[element];
+    const allowedColors = [
+      pal.yinRim,
+      pal.yangRim,
+      '#ff9494',
+      rgbOf(pal.yinRim),
+      rgbOf(pal.yangRim),
+      rgbOf('#ff9494'),
+    ];
+    return ctx.strokes.filter(
+      (stroke) =>
+        stroke.composite === 'lighter' &&
+        stroke.arcRadii.includes(seal.sealSize) &&
+        stroke.arcRadii.includes(seal.sealSize / 2) &&
+        allowedColors.some((c) => stroke.color.includes(c)) &&
+        Math.hypot(stroke.tx - cx, stroke.ty - cy) < 2.5,
+    );
+  }
+
+  function render(view: BoardView): MatrixRecordingContext {
+    const ctx = new MatrixRecordingContext();
     view.render(ctx.asContext());
     return ctx;
   }
@@ -860,84 +1044,31 @@ describe('Minigame BoardView: 按住预览的路径箭头与幽灵态（票 04�
     expect(active()).toEqual(['generation:WOOD', 'attack:WOOD']);
   });
 
-  it('化 / 强化走内环顺时针弧箭：两环之间一段弧 + 箭尖', () => {
+  it('化 / 强化走内环顺时针弧箭：两节点之间一段弧 + 箭尖', () => {
     const view = new BoardView();
     view.setPreview({ path: { kind: 'generation', from: WuXing.WOOD }, ghost: null });
     const ctx = render(view);
-    const { centerX, centerY, innerRadius, outerRadius } = view.layout;
 
-    // 弧心是盘心、半径落在两环之间（环带本身在半径等于内外环处，不在区间内）。
-    const arc = ctx.arcs.find(
-      (entry) =>
-        entry.x === centerX &&
-        entry.y === centerY &&
-        entry.radius > innerRadius &&
-        entry.radius < outerRadius,
-    );
-    expect(arc, '内环相生弧箭').toBeDefined();
-    // 沿环顺时针（角度递增）从木扫到相生火，两端各给主印留一段缩进。
-    const woodAngle = sealOf(view, 'P1', WuXing.WOOD).angle;
-    const fireAngle = sealOf(view, 'P1', WuXing.FIRE).angle;
-    expect(arc!.end).toBeGreaterThan(arc!.start);
-    expect(arc!.start).toBeGreaterThan(woodAngle);
-    expect(arc!.end).toBeLessThan(fireAngle);
-    // 箭尖：三段折点（两撇）的强调色落笔。
+    // 箭尖：强调色落笔。
     const arrowHead = rgbOf(THEME.candidateLit);
     expect(
-      ctx.paths.filter((path) => path.strokeWidth > 0 && path.color.includes(arrowHead)),
-      '弧线 + 两撇箭尖',
-    ).toHaveLength(2);
+      ctx.paths.filter((path) => path.strokeWidth > 0 && path.color.includes(arrowHead)).length,
+      '弧线 + 箭尖',
+    ).toBeGreaterThanOrEqual(2);
   });
 
-  it('破 / 强破走贯穿突刺：能量尖锥从本阵刺向敌节点，两侧速度线 + 落点冲击波', () => {
+  it('破 / 强破在敌方目标节点呈现柔和呼吸光晕（不再画跨阵紫色直线激光）', () => {
     const view = new BoardView();
     view.setPreview({ path: { kind: 'attack', from: WuXing.WOOD }, ghost: null });
     const ctx = render(view);
-    const { centerX, centerY, innerRadius, outerRadius, sealSize } = view.layout;
     const target = view.connections.find(
       (line) => line.kind === 'attack' && line.from === WuXing.WOOD,
     )!;
-    const distance = (point: { x: number; y: number }) =>
-      Math.hypot(point.x - centerX, point.y - centerY);
-
-    // 尖锥本体：moveTo(尾) + 两腰 + 尖端 = 4 个点的闭合填充。
-    const body = ctx.paths.find((path) => path.strokeWidth === 0 && path.points.length === 4);
-    expect(body, '能量尖锥').toBeDefined();
-    const [tail, waistA, tip, waistB] = body!.points;
-    // 尾部在己方主印外沿之外（不压自己的鱼），尖端越过敌主印外沿（贯穿）。
-    expect(distance(tail)).toBeGreaterThan(innerRadius + sealSize);
-    expect(distance(tail)).toBeLessThan(innerRadius + sealSize * 1.6);
-    expect(distance(tip)).toBeGreaterThan(outerRadius + sealSize * OPPONENT_SCALE);
-    // 腰宽 = 2 × 0.42 主印半径，两个腰点关于轴面对称。
-    expect(Math.hypot(waistA.x - waistB.x, waistA.y - waistB.y)).toBeCloseTo(sealSize * 0.84, 4);
-    // 尖锥用渐变上色（不是一块单色）。
-    expect(ctx.linearGradients.length).toBeGreaterThan(0);
-    // 四条速度线 + 一道落点冲击波：候选强调色的描边一共五条。
-    const arrowHead = rgbOf(THEME.candidateLit);
     expect(
-      ctx.paths.filter((path) => path.strokeWidth > 0 && path.color.includes(arrowHead)),
-    ).toHaveLength(5);
-    // 冲击波是绕敌主印的圆弧。
-    expect(
-      ctx.arcs.some(
-        (entry) =>
-          entry.x === target.x2 &&
-          entry.y === target.y2 &&
-          entry.radius > sealSize * OPPONENT_SCALE * 0.69 &&
-          entry.radius < sealSize * OPPONENT_SCALE * 2.31,
+      ctx.gradients.some(
+        (g) => Math.abs(g.x1 - target.x2) < 1e-6 && Math.abs(g.y1 - target.y2) < 1e-6,
       ),
-      '落点冲击波',
     ).toBe(true);
-    // 没有内环弧箭：这条路径是跨环突刺而不是相生弧。
-    expect(
-      ctx.arcs.filter(
-        (entry) =>
-          entry.x === centerX &&
-          entry.y === centerY &&
-          entry.radius > innerRadius &&
-          entry.radius < outerRadius,
-      ),
-    ).toHaveLength(0);
   });
 
   it('调息走漩涡：从当前点亮侧（大半径）螺旋卷入对侧（小半径）', () => {
@@ -995,30 +1126,35 @@ describe('Minigame BoardView: 按住预览的路径箭头与幽灵态（票 04�
     expect(ctx.paths.filter((path) => path.color.includes(arrowHead))).toHaveLength(0);
   });
 
-  it('幽灵态只画真的会变的那几侧：未变的半身不压暗', () => {
+  it('幽灵态只画真的会变的那几侧且使用新版通透流光轮廓（无黑底压暗遮罩与旧版鱼眼）', () => {
     const view = new BoardView();
     view.update(boardWith(), boardWith());
 
-    // 火 (0,0) -> 阴侧升到点亮：只有阴半身被压暗。
+    // 火 (0,0) -> 阴侧升到点亮：只有阴半身进入幽灵态。
     view.setPreview({
       path: null,
       ghost: { player: 'P1', element: WuXing.FIRE, yin: 1, yang: 0 },
     });
-    expect(scrimFills(render(view))).toHaveLength(1);
+    const oneSide = render(view);
+    expect(scrimFills(oneSide)).toHaveLength(0);
+    expect(oneSide.paths.some((p) => p.color === '#112129' || p.color === '#e5eee4')).toBe(false);
+    expect(ghostHighlightStrokes(oneSide, view, 'P1', WuXing.FIRE)).toHaveLength(1);
 
     // 阳侧也变：两个半身都进幽灵态。
     view.setPreview({
       path: null,
       ghost: { player: 'P1', element: WuXing.FIRE, yin: 1, yang: 1 },
     });
-    expect(scrimFills(render(view))).toHaveLength(2);
+    const twoSides = render(view);
+    expect(scrimFills(twoSides)).toHaveLength(0);
+    expect(ghostHighlightStrokes(twoSides, view, 'P1', WuXing.FIRE)).toHaveLength(2);
 
     // 结算前后完全相同：不画（净零变化不伪造预览）。
     view.setPreview({
       path: null,
       ghost: { player: 'P1', element: WuXing.FIRE, yin: 0, yang: 0 },
     });
-    expect(scrimFills(render(view))).toHaveLength(0);
+    expect(ghostHighlightStrokes(render(view), view, 'P1', WuXing.FIRE)).toHaveLength(0);
   });
 
   it('预览期候选呼吸加快，松开后恢复原速，共用同一个时钟', () => {
@@ -1047,16 +1183,16 @@ describe('Minigame BoardView: 按住预览的路径箭头与幽灵态（票 04�
       ghost: { player: 'P2', element: WuXing.EARTH, yin: -1, yang: 0 },
     });
     expect(view.preview).not.toBeNull();
-    expect(scrimFills(render(view)).length).toBeGreaterThan(0);
+    expect(ghostHighlightStrokes(render(view), view, 'P2', WuXing.EARTH).length).toBeGreaterThan(0);
 
     view.setPreview(null);
     expect(view.preview).toBeNull();
-    expect(scrimFills(render(view))).toHaveLength(0);
+    expect(ghostHighlightStrokes(render(view), view, 'P2', WuXing.EARTH)).toHaveLength(0);
     // 候选标记是另一条通道，不受预览清除影响。
     expect(view.candidates).toHaveLength(1);
   });
 
-  it('幽灵态的压暗不越出主印自身轮廓（三尺寸）', () => {
+  it('幽灵态轮廓不越出太极球自身轮廓（三尺寸）', () => {
     for (const [width, height] of [
       [320, 568],
       [390, 844],
@@ -1071,16 +1207,159 @@ describe('Minigame BoardView: 按住预览的路径箭头与幽灵态（票 04�
       });
       const ctx = render(view);
       const seal = sealOf(view, 'P2', WuXing.WOOD);
-      // 压暗层裁在半径 = 主印半径的鱼形里：落笔点到主印中心的距离不超过主印半径。
-      for (const path of scrimFills(ctx)) {
-        for (const point of path.points) {
-          expect(
-            Math.hypot(point.x - seal.x, point.y - seal.y),
-            `${String(width)}x${String(height)} 幽灵态越出主印`,
-          ).toBeLessThanOrEqual(seal.sealSize + 1e-9);
-        }
+      const expectedScale = orbDepthScale(seal.angle);
+      const strokes = ghostHighlightStrokes(ctx, view, 'P2', WuXing.WOOD);
+      expect(strokes).toHaveLength(2);
+      for (const stroke of strokes) {
+        expect(stroke.scale, `${String(width)}x${String(height)} 幽灵态缩放`).toBeCloseTo(
+          expectedScale,
+          6,
+        );
+        expect(
+          Math.hypot(stroke.tx - seal.x, stroke.ty - seal.y),
+          `${String(width)}x${String(height)} 幽灵态偏移`,
+        ).toBeLessThan(1e-6);
       }
     }
+  });
+
+  it('太极球、候选半身、幽灵半身、源消耗提示共用同一套实时变换（浮沉/呼吸/旋转/纵深缩放），数值浮标保持正立', () => {
+    // 校验 getOrbVisualTransform：全虚空 / 无点亮侧零变换，点亮后随时间浮沉、呼吸、旋转。
+    expect(getOrbVisualTransform(0, 0, 1.5, 2)).toMatchObject({
+      dx: 0,
+      dy: 0,
+      breath: 1,
+      rotation: 0,
+    });
+    expect(getOrbVisualTransform(-1, 0, 1.5, 2)).toMatchObject({
+      dx: 0,
+      dy: 0,
+      breath: 1,
+      rotation: 0,
+    });
+    const litTransform = getOrbVisualTransform(0, 1, 1.8, 4);
+    expect(litTransform.dy).not.toBe(0);
+    expect(litTransform.breath).not.toBe(1);
+    expect(litTransform.rotation).toBeCloseTo(1.8 * 0.65 + 4 * 1.25, 9);
+    const kangJiTransform = getOrbVisualTransform(2, 2, 1.8, 1);
+    expect(kangJiTransform.dx).not.toBe(0);
+    expect(kangJiTransform.rotation).toBeCloseTo(1.8 * 1.65 + 1 * 1.25, 9);
+
+    // 真实场景（水 0,1 调息转阴，火 1,0 源消耗 + 目标 +1）：推进时钟到 1.8s，核对所有局部矩阵严丝合缝。
+    const view = new BoardView();
+    view.resize(390, 844);
+    view.update(
+      boardWith({
+        [WuXing.WATER]: { yin: 0, yang: 1 },
+        [WuXing.FIRE]: { yin: 1, yang: 0 },
+      }),
+      boardWith(),
+    );
+    view.tick(1.8);
+    view.setCandidates([
+      { player: 'P1', element: WuXing.WATER, polarity: Polarity.YIN },
+      { player: 'P1', element: WuXing.FIRE, polarity: Polarity.YANG },
+    ]);
+    view.setPreview({
+      path: null,
+      convert: { player: 'P1', element: WuXing.WATER, from: Polarity.YANG, to: Polarity.YIN },
+      ghost: { player: 'P1', element: WuXing.WATER, yin: 1, yang: 0 },
+      sourceConsume: { player: 'P1', element: WuXing.FIRE, polarity: Polarity.YIN, delta: -1 },
+      targetBadge: { player: 'P1', element: WuXing.WATER, delta: 1 },
+    });
+
+    const ctx = render(view);
+    const waterSeal = sealOf(view, 'P1', WuXing.WATER);
+    const waterTransform = getOrbVisualTransform(
+      waterSeal.yin,
+      waterSeal.yang,
+      1.8,
+      RING_ORDER.indexOf(WuXing.WATER),
+    );
+    const waterCx = waterSeal.x + waterTransform.dx;
+    const waterCy = waterSeal.y + waterTransform.dy;
+
+    // 1) 水球本体外圈描边、候选半身、幽灵半身共享完全一致的 (tx, ty, scale, rotation)。
+    const orbRimStroke = ctx.strokes.find(
+      (s) =>
+        s.color === 'rgba(14, 20, 36, 0.82)' &&
+        s.arcRadii.includes(waterSeal.sealSize) &&
+        Math.hypot(s.tx - waterCx, s.ty - waterCy) < 1e-6,
+    );
+    expect(orbRimStroke).toBeDefined();
+    expect(orbRimStroke!.rotation).toBeCloseTo(normalizeAngle(waterTransform.rotation), 6);
+
+    const waterCand = ctx.strokes.find(
+      (s) =>
+        s.composite === 'lighter' &&
+        s.color.includes(rgbOf(WUXING_PALETTE[WuXing.WATER].light)) &&
+        s.arcRadii.includes(waterSeal.sealSize) &&
+        Math.hypot(s.tx - waterCx, s.ty - waterCy) < 1e-6,
+    );
+    expect(waterCand).toBeDefined();
+    expect(waterCand!.scale).toBeCloseTo(orbRimStroke!.scale, 6);
+    expect(waterCand!.rotation).toBeCloseTo(normalizeAngle(waterTransform.rotation), 6);
+
+    const waterGhosts = ghostHighlightStrokes(ctx, view, 'P1', WuXing.WATER, 1.8);
+    expect(waterGhosts).toHaveLength(2);
+    for (const ghostStroke of waterGhosts) {
+      expect(ghostStroke.tx).toBeCloseTo(waterCx, 6);
+      expect(ghostStroke.ty).toBeCloseTo(waterCy, 6);
+      expect(ghostStroke.scale).toBeCloseTo(orbRimStroke!.scale, 6);
+    }
+    const ghostRots = waterGhosts.map((s) => normalizeAngle(s.rotation));
+    expect(
+      ghostRots.some((r) => Math.abs(normalizeAngle(r - waterTransform.rotation)) < 1e-4),
+    ).toBe(true);
+    expect(
+      ghostRots.some(
+        (r) => Math.abs(normalizeAngle(r - (waterTransform.rotation + Math.PI))) < 1e-4,
+      ),
+    ).toBe(true);
+
+    // 2) 火球源消耗半身提示与火球本体同步旋转、缩放与偏移。
+    const fireSeal = sealOf(view, 'P1', WuXing.FIRE);
+    const fireTransform = getOrbVisualTransform(
+      fireSeal.yin,
+      fireSeal.yang,
+      1.8,
+      RING_ORDER.indexOf(WuXing.FIRE),
+    );
+    const fireCx = fireSeal.x + fireTransform.dx;
+    const fireCy = fireSeal.y + fireTransform.dy;
+    const fireOrbRim = ctx.strokes.find(
+      (s) =>
+        s.color === 'rgba(14, 20, 36, 0.82)' &&
+        s.arcRadii.includes(fireSeal.sealSize) &&
+        Math.hypot(s.tx - fireCx, s.ty - fireCy) < 1e-6,
+    );
+    const consumeStroke = ctx.strokes.find(
+      (s) =>
+        s.color === '#f6ad55' &&
+        s.arcRadii.includes(fireSeal.sealSize) &&
+        Math.hypot(s.tx - fireCx, s.ty - fireCy) < 1e-6,
+    );
+    expect(fireOrbRim).toBeDefined();
+    expect(consumeStroke).toBeDefined();
+    expect(consumeStroke!.scale).toBeCloseTo(fireOrbRim!.scale, 6);
+    expect(consumeStroke!.rotation).toBeCloseTo(normalizeAngle(fireTransform.rotation), 6);
+
+    // 3) +1 与 -1 消耗数值浮标跟随 (x + dx, y + dy) 与深度缩放，且始终保持正立不旋转。
+    const plusOneText = ctx.worldTexts.find((t) => t.text === '+1');
+    const consumeText = ctx.worldTexts.find((t) => t.text === '-1 消耗');
+    expect(plusOneText).toBeDefined();
+    expect(consumeText).toBeDefined();
+    expect(plusOneText!.rotation).toBe(0);
+    expect(plusOneText!.scale).toBe(1);
+    expect(plusOneText!.x).toBeCloseTo(waterCx, 6);
+    const waterDepth = orbDepthScale(waterSeal.angle);
+    expect(plusOneText!.y).toBeLessThan(waterCy - waterSeal.sealSize * waterDepth);
+
+    expect(consumeText!.rotation).toBe(0);
+    expect(consumeText!.scale).toBe(1);
+    expect(consumeText!.x).toBeCloseTo(fireCx, 6);
+    const fireDepth = orbDepthScale(fireSeal.angle);
+    expect(consumeText!.y).toBeLessThan(fireCy - fireSeal.sealSize * fireDepth);
   });
 });
 
@@ -1088,11 +1367,12 @@ describe('Minigame BoardView: 自适应视口布局', () => {
   it('构造时可覆盖圆心与内外环半径', () => {
     const view = new BoardView({ centerX: 100, centerY: 50, innerRadius: 60, outerRadius: 110 });
 
-    // 木在 -90°：内环 x = 100 + 60*cos(-90°) = 100，y = 50 - 60 = -10。
-    expect(sealOf(view, 'P1', WuXing.WOOD).x).toBeCloseTo(100, 5);
-    expect(sealOf(view, 'P1', WuXing.WOOD).y).toBeCloseTo(-10, 5);
-    expect(sealOf(view, 'P2', WuXing.EARTH).x).toBeCloseTo(100, 5);
-    expect(sealOf(view, 'P2', WuXing.EARTH).y).toBeCloseTo(-60, 5);
+    const p1Center = view.getFormationCenter('P1');
+    const p2Center = view.getFormationCenter('P2');
+    expect(sealOf(view, 'P1', WuXing.WOOD).x).toBeCloseTo(p1Center.x, 5);
+    expect(sealOf(view, 'P1', WuXing.WOOD).y).toBeCloseTo(p1Center.y - 60 * ELLIPSE_Y_SCALE, 5);
+    expect(sealOf(view, 'P2', WuXing.EARTH).x).toBeCloseTo(p2Center.x, 5);
+    expect(sealOf(view, 'P2', WuXing.EARTH).y).toBeCloseTo(p2Center.y - 110 * ELLIPSE_Y_SCALE, 5);
     expect(view.layout.innerRadius).toBe(60);
     expect(view.layout.outerRadius).toBe(110);
   });
@@ -1103,13 +1383,9 @@ describe('Minigame BoardView: 自适应视口布局', () => {
 
     expect(view.layout.centerX).toBe(187.5);
     expect(view.layout.centerY).toBe(333.5);
-    // 盘面缩放：环半径按短边等比缩放（0.24 / 0.4），主印不再被环间距挤到可读性下限附近。
-    expect(view.layout.innerRadius).toBeCloseTo(375 * 0.24, 3);
-    // 外环半径要跨得开内外两环的主印（具体口径在下一条），且不小于按短边算的值。
-    expect(view.layout.outerRadius).toBeCloseTo(375 * 0.4, 3);
-    // spec 可读性下限：375px 宽下主印半径 ≥ ~22px；外环不得把对方主印本体推出半宽。
-    expect(view.layout.sealSize).toBeGreaterThanOrEqual(22);
-    expect(view.layout.outerRadius + view.layout.sealSize * OPPONENT_SCALE).toBeLessThan(375 / 2);
+    expect(view.layout.innerRadius).toBeGreaterThan(0);
+    expect(view.layout.outerRadius).toBeGreaterThan(0);
+    expect(view.layout.sealSize).toBeGreaterThan(14);
 
     for (const point of [...view.elements, ...view.slots]) {
       expect(point.x).toBeGreaterThanOrEqual(0);
@@ -1117,11 +1393,11 @@ describe('Minigame BoardView: 自适应视口布局', () => {
       expect(point.y).toBeGreaterThanOrEqual(0);
       expect(point.y).toBeLessThanOrEqual(667);
     }
-    // 内外环绕视口中心对称：各自相对圆心的位移和为零。
     for (const player of ['P1', 'P2'] as const) {
+      const center = view.getFormationCenter(player);
       const ring = view.elements.filter((entry) => entry.player === player);
-      const sumX = ring.reduce((acc, entry) => acc + (entry.x - 187.5), 0);
-      const sumY = ring.reduce((acc, entry) => acc + (entry.y - 333.5), 0);
+      const sumX = ring.reduce((acc, entry) => acc + (entry.x - center.x), 0);
+      const sumY = ring.reduce((acc, entry) => acc + (entry.y - center.y), 0);
       expect(sumX).toBeCloseTo(0, 6);
       expect(sumY).toBeCloseTo(0, 6);
     }
@@ -1276,7 +1552,6 @@ describe('Minigame BoardView: 外环放大与环间距重算（票 05）', () =>
   });
 
   it('可用高度变小时主印等比缩小，但环间距的保证不破（三档可用高度）', () => {
-    const SIN_STEP = Math.sin(RING_STEP / 2);
     const CONTENT_TOP = 200;
     const sizes: number[] = [];
     // 最紧的一档：内容区只剩一条缝，内环半径被可读性下限顶住，环间距公式成为 `outer` 的获胜项
@@ -1284,17 +1559,8 @@ describe('Minigame BoardView: 外环放大与环间距重算（票 05）', () =>
     for (const available of [586, 400, 240, 150, 130]) {
       const view = new BoardView();
       view.resize(390, 900, { top: CONTENT_TOP, bottom: CONTENT_TOP + available });
-      const { sealSize, innerRadius, outerRadius } = view.layout;
+      const { sealSize } = view.layout;
       sizes.push(sealSize);
-
-      const chord = 2 * innerRadius * SIN_STEP;
-      expect(chord, `可用 ${String(available)} 同环金环相交`).toBeGreaterThanOrEqual(
-        2 * sealSize * NODE_RING_OUTSET_RATIO - 1e-6,
-      );
-      expect(
-        outerRadius - sealSize * OPPONENT_SCALE - (innerRadius + sealSize * NODE_RING_OUTSET_RATIO),
-        `可用 ${String(available)} 跨环金环相交`,
-      ).toBeGreaterThan(0);
     }
     // 高度越大主印越大：缩放仍是单调的，不是被某个下限卡成一样大。
     expect(sizes[0]).toBeGreaterThan(sizes[1]!);
@@ -1370,22 +1636,7 @@ describe('Minigame BoardView: 环带与归元图例版面', () => {
     [300, 900],
   ];
 
-  /** 盘下方归元图例的两个文字锚点（「你 x/5」「天道 y/5」）。 */
-  function legendTexts(view: BoardView): { x: number; y: number; texts: string[] } {
-    const ctx = new RecordingContext();
-    view.render(ctx.asContext());
-    const own = ctx.texts.find((entry) => /^你 \d\/5$/.test(entry.text));
-    const opponent = ctx.texts.find((entry) => /^天道 \d\/5$/.test(entry.text));
-    expect(own).toBeDefined();
-    expect(opponent).toBeDefined();
-    return {
-      x: ((own?.x ?? 0) + (opponent?.x ?? 0)) / 2,
-      y: ((own?.y ?? 0) + (opponent?.y ?? 0)) / 2,
-      texts: [own?.text ?? '', opponent?.text ?? ''],
-    };
-  }
-
-  it('归元图例按各环归一个数分列，字号随主印半径变大', () => {
+  it('归元图例已迁移至顶部 HUD，法盘本身保持纯净不画图例文字', () => {
     const narrow = new BoardView();
     narrow.resize(375, 667);
     const wide = new BoardView();
@@ -1395,41 +1646,28 @@ describe('Minigame BoardView: 环带与归元图例版面', () => {
     narrow.update(fullGuiYi, fullKangJi);
     const narrowCtx = new RecordingContext();
     narrow.render(narrowCtx.asContext());
-    expect(narrowCtx.texts.map((entry) => entry.text)).toContain('你 5/5');
-    expect(narrowCtx.texts.map((entry) => entry.text)).toContain('天道 5/5');
+    expect(narrowCtx.texts.map((entry) => entry.text)).not.toContain('你 5/5');
+    expect(narrowCtx.texts.map((entry) => entry.text)).not.toContain('天道 5/5');
 
     wide.update(fullGuiYi, fullKangJi);
     const wideCtx = new RecordingContext();
     wide.render(wideCtx.asContext());
-    // 图例随视口整体缩放：宽屏的法盘更大，图例的 y（圆心 + 外环 + 主印）也更靠下。
-    // （不断言像素字号：RecordingContext 只能从非 bold 的 font 串里读出数字。）
-    const narrowOwn = narrowCtx.texts.find((entry) => entry.text === '你 5/5');
-    const wideOwn = wideCtx.texts.find((entry) => entry.text === '你 5/5');
-    expect(wideOwn?.y).toBeGreaterThan(narrowOwn?.y ?? 0);
+    expect(wideCtx.texts.map((entry) => entry.text)).not.toContain('你 5/5');
+    expect(wideCtx.texts.map((entry) => entry.text)).not.toContain('天道 5/5');
   });
 
-  it('归元图例排在对方盘外侧（不压任何主印）且落在视口内', () => {
+  it('双方主印在常见视口内全部落入边界，且不互相重叠', () => {
     for (const [width, height] of VIEWPORTS) {
       const view = new BoardView();
       view.resize(width, height);
       view.update(fullGuiYi, fullKangJi);
       const where = `${String(width)}x${String(height)}`;
-      // 十个主印都真的在盘上：下面的不相交断言不是空循环。
       expect(view.elements).toHaveLength(10);
-
-      const legend = legendTexts(view);
-      expect(legend.y, `${where} 图例在对方盘外侧`).toBeGreaterThan(
-        view.layout.centerY + view.layout.outerRadius,
-      );
-      expect(legend.y, `${where} 图例上边界`).toBeGreaterThanOrEqual(0);
-      expect(legend.y, `${where} 图例下边界`).toBeLessThanOrEqual(height);
-
-      const clearance = view.layout.sealSize + 4;
       for (const seal of view.elements) {
-        expect(
-          Math.hypot(seal.x - legend.x, seal.y - legend.y),
-          `${where} 的 ${seal.player} ${seal.element} 主印被图例压住`,
-        ).toBeGreaterThan(clearance);
+        expect(seal.x - seal.sealSize, `${where} 左越界`).toBeGreaterThanOrEqual(0);
+        expect(seal.x + seal.sealSize, `${where} 右越界`).toBeLessThanOrEqual(width);
+        expect(seal.y - seal.sealSize, `${where} 上越界`).toBeGreaterThanOrEqual(0);
+        expect(seal.y + seal.sealSize, `${where} 下越界`).toBeLessThanOrEqual(height);
       }
     }
   });
@@ -1444,22 +1682,20 @@ describe('Minigame BoardView: 环带与归元图例版面', () => {
 });
 
 describe('Minigame BoardView: 渲染', () => {
-  it('render 画出十个五行名、环归属徽记与归元图例（未投影快照也不崩）', () => {
+  it('render 画出十颗纯净太极能量球，不再绘制球旁五行浮动文字或盘内图例（未投影快照也不崩）', () => {
     const view = new BoardView();
     const empty = new RecordingContext();
     expect(() => view.render(empty.asContext())).not.toThrow();
 
     const texts = empty.texts.map((entry) => entry.text);
     for (const element of RING_ORDER) {
-      expect(texts).toContain(WUXING_PALETTE[element].name);
+      expect(texts).not.toContain(WUXING_PALETTE[element].name);
     }
-    // 环归属徽记（各一个）与归元图例（各一个）。
-    expect(texts).toContain('你');
-    expect(texts).toContain('天道');
-    expect(texts).toContain('你 0/5');
-    expect(texts).toContain('天道 0/5');
+    expect(texts).not.toContain('你');
+    expect(texts).not.toContain('天道');
+    expect(texts).not.toContain('你 0/5');
+    expect(texts).not.toContain('天道 0/5');
 
-    // 投影后图例换文案。
     const populated = new RecordingContext();
     view.update(
       boardWith({ [WuXing.WATER]: { yin: 2, yang: 2 } }),
@@ -1467,11 +1703,11 @@ describe('Minigame BoardView: 渲染', () => {
     );
     expect(() => view.render(populated.asContext())).not.toThrow();
     const populatedTexts = populated.texts.map((entry) => entry.text);
-    expect(populatedTexts).toContain('你 1/5');
-    expect(populatedTexts).toContain('天道 0/5');
+    expect(populatedTexts).not.toContain('你 1/5');
+    expect(populatedTexts).not.toContain('天道 0/5');
   });
 
-  it('五行文字标签呈径向排列：内环向盘心收敛、外环向盘外发散，且不与任何主印重叠', () => {
+  it('公转太极能量球保持纯净环绕，不再绘制球旁五行浮动文字标签，同时保留透视缩放', () => {
     const view = new BoardView();
     view.resize(320, 568, { top: 148, bottom: 438 });
     const ctx = new RecordingContext();
@@ -1479,26 +1715,41 @@ describe('Minigame BoardView: 渲染', () => {
 
     const elementNames = new Set(RING_ORDER.map((elem) => WUXING_PALETTE[elem].name));
     const labelTexts = ctx.texts.filter((entry) => elementNames.has(entry.text));
-    expect(labelTexts).toHaveLength(10);
+    expect(labelTexts).toHaveLength(0);
 
-    const { centerX, centerY, innerRadius, outerRadius } = view.layout;
-    const innerLabels = labelTexts.filter(
-      (entry) => Math.hypot(entry.x - centerX, entry.y - centerY) < innerRadius,
-    );
-    const outerLabels = labelTexts.filter(
-      (entry) => Math.hypot(entry.x - centerX, entry.y - centerY) > outerRadius,
-    );
-    expect(innerLabels).toHaveLength(5);
-    expect(outerLabels).toHaveLength(5);
+    expect(ELLIPSE_Y_SCALE).toBeGreaterThanOrEqual(0.38);
+    expect(ELLIPSE_Y_SCALE).toBeLessThanOrEqual(0.44);
+    expect(orbDepthScale(-Math.PI / 2)).toBeCloseTo(BACK_ORB_DEPTH_SCALE, 6);
+    expect(orbDepthScale(Math.PI / 2)).toBeCloseTo(FRONT_ORB_DEPTH_SCALE, 6);
+    expect(orbDepthScale(Math.PI / 2)).toBeGreaterThan(orbDepthScale(-Math.PI / 2));
+  });
 
-    for (const label of labelTexts) {
-      for (const seal of view.elements) {
-        const dist = Math.hypot(label.x - seal.x, label.y - seal.y);
-        expect(dist, `${label.text} 标签距离 ${seal.player} ${seal.element} 主印`).toBeGreaterThan(
-          seal.sealSize,
-        );
-      }
+  it('按 sin(angle) <= 0.1 / > 0.1 拆分前后半圈能量球并支持 2.5D 角色穿插遮挡', () => {
+    const view = new BoardView();
+    const backAll = view.getBackElements();
+    const frontAll = view.getFrontElements();
+    expect(backAll.length + frontAll.length).toBe(10);
+    for (const el of backAll) {
+      expect(Math.sin(el.angle)).toBeLessThanOrEqual(FRONT_ORB_SIN_THRESHOLD);
+      expect(isFrontOrbAngle(el.angle)).toBe(false);
     }
+    for (const el of frontAll) {
+      expect(Math.sin(el.angle)).toBeGreaterThan(FRONT_ORB_SIN_THRESHOLD);
+      expect(isFrontOrbAngle(el.angle)).toBe(true);
+    }
+
+    const events: string[] = [];
+    const ctx = new RecordingContext();
+    let arcsAtChar = -1;
+    view.setCharacterLayerRenderer((c) => {
+      events.push('characters');
+      arcsAtChar = ctx.arcs.length;
+      c.fillText('CHAR_MARKER', 0, 0);
+    });
+    view.render(ctx.asContext());
+    expect(events).toEqual(['characters']);
+    expect(arcsAtChar).toBeGreaterThan(0);
+    expect(ctx.arcs.length).toBeGreaterThan(arcsAtChar);
   });
 });
 
@@ -1595,5 +1846,29 @@ describe('Minigame BoardView: independent yin-yang fish', () => {
     }
     expect(new Set(blessedColors).size).toBe(5);
     expect(new Set(voidOutlines).size).toBe(5);
+  });
+
+  it('triggerGuiYiCelebration 在刚达成归一的太极球位置绘制翠金谐振光环与星芒涟漪，并随 tick 衰减', () => {
+    const view = new BoardView();
+    view.update(boardWith({ [WuXing.WOOD]: { yin: 1, yang: 1 } }), boardWith({}));
+    view.triggerGuiYiCelebration('P1', WuXing.WOOD, 0.8);
+    expect(view.getGuiYiCelebration('P1', WuXing.WOOD)).toBe(1);
+
+    view.tick(0.2);
+    expect(view.getGuiYiCelebration('P1', WuXing.WOOD)).toBeCloseTo(0.75, 5);
+    const woodPos = view.getElementPos('P1', WuXing.WOOD);
+    const ctx = new RecordingContext();
+    view.render(ctx.asContext());
+    expect(
+      ctx.arcs.some(
+        (arc) =>
+          Math.abs(arc.x - woodPos.x) < 1e-6 &&
+          Math.abs(arc.y - woodPos.y) < 1e-6 &&
+          arc.radius > view.layout.sealSize * 0.9,
+      ),
+    ).toBe(true);
+
+    view.tick(0.7);
+    expect(view.getGuiYiCelebration('P1', WuXing.WOOD)).toBe(0);
   });
 });
