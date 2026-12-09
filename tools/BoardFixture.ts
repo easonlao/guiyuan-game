@@ -37,11 +37,11 @@ export interface GameStateFixtureOptions {
   readonly maxRounds?: number;
   readonly currentPlayer?: PlayerId;
   readonly lockedGuiYuan?: Readonly<Record<PlayerId, boolean>>;
-  /** 双方分数覆盖；未提供时保持初值 0 */
-  readonly score?: Readonly<Record<PlayerId, number>>;
+  /** 双方血量覆盖；未提供时保持初值（先手 6、后手 7） */
+  readonly hp?: Readonly<Record<PlayerId, number>>;
   readonly isGameOver?: boolean;
   readonly winner?: PlayerId | 'DRAW' | null;
-  readonly endReason?: 'GUI_YUAN' | 'MAX_ROUNDS' | null;
+  readonly endReason?: GameState['endReason'];
 }
 
 /** 构造仅覆盖被测节点的棋盘，其余节点保持虚空 (0,0) */
@@ -81,12 +81,12 @@ export function gameStateWith(options: GameStateFixtureOptions = {}): GameState 
     players: {
       P1: {
         ...initial.players.P1,
-        score: options.score?.P1 ?? initial.players.P1.score,
+        hp: options.hp?.P1 ?? initial.players.P1.hp,
         board: options.P1 ? boardWith(options.P1) : initial.players.P1.board,
       },
       P2: {
         ...initial.players.P2,
-        score: options.score?.P2 ?? initial.players.P2.score,
+        hp: options.hp?.P2 ?? initial.players.P2.hp,
         board: options.P2 ? boardWith(options.P2) : initial.players.P2.board,
       },
     },

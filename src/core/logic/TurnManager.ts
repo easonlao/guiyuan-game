@@ -264,6 +264,7 @@ export class TurnManager {
         nextState: this.state,
         success: false,
         scoreDelta: 0,
+        damageDealt: 0,
         extraTurn: false,
         message: '对局已结束',
       };
@@ -274,6 +275,7 @@ export class TurnManager {
         nextState: this.state,
         success: false,
         scoreDelta: 0,
+        damageDealt: 0,
         extraTurn: false,
         message: '当前不在动作执行阶段，请先调用 startTurn()',
       };
@@ -285,6 +287,7 @@ export class TurnManager {
         nextState: this.state,
         success: false,
         scoreDelta: 0,
+        damageDealt: 0,
         extraTurn: false,
         message: `当前不是玩家 ${action.player} 的行动回合`,
       };
@@ -299,6 +302,7 @@ export class TurnManager {
         nextState: this.state,
         success: false,
         scoreDelta: 0,
+        damageDealt: 0,
         extraTurn: false,
         message: '连动行动中禁止再次使用爆发动作',
       };
@@ -311,6 +315,7 @@ export class TurnManager {
         nextState: this.state,
         success: false,
         scoreDelta: 0,
+        damageDealt: 0,
         extraTurn: false,
         message: '非法动作：不在当前合法候选列表中',
       };
@@ -351,6 +356,7 @@ export class TurnManager {
       player: fullAction.player,
       actionType: fullAction.actionType,
       scoreDelta: result.scoreDelta,
+      damageDealt: result.damageDealt,
       extraTurn: result.extraTurn,
     });
 
@@ -393,6 +399,7 @@ export class TurnManager {
         nextState: this.state,
         success: false,
         scoreDelta: 0,
+        damageDealt: 0,
         extraTurn: false,
         // Stryker disable next-line StringLiteral: 终局提示文案不参与断言（不可观测）
         message: '对局已结束',
@@ -408,6 +415,7 @@ export class TurnManager {
         nextState: this.state,
         success: true,
         scoreDelta: 0,
+        damageDealt: 0,
         extraTurn: false,
         message: '终轮天命揭牌决胜已完成',
       };
@@ -422,6 +430,7 @@ export class TurnManager {
         // Stryker disable next-line BooleanLiteral: 不可达的兜底返回
         success: false,
         scoreDelta: 0,
+        damageDealt: 0,
         // Stryker disable next-line BooleanLiteral: 不可达的兜底返回
         extraTurn: false,
         // Stryker disable next-line StringLiteral: 不可达的兜底返回
@@ -442,6 +451,7 @@ export class TurnManager {
         nextState: this.state,
         success: false,
         scoreDelta: 0,
+        damageDealt: 0,
         extraTurn: false,
         // Stryker disable next-line StringLiteral: 终局提示文案不参与断言（不可观测）
         message: '对局已结束',
@@ -457,6 +467,7 @@ export class TurnManager {
         nextState: this.state,
         success: true,
         scoreDelta: 0,
+        damageDealt: 0,
         extraTurn: false,
         // Stryker disable next-line StringLiteral: 终局提示文案不参与断言（不可观测）
         message: '终轮天命揭牌决胜已完成',
