@@ -10,7 +10,7 @@ import { createInitialGameState } from '../../src/core/logic/State.js';
 import { ActionType, GameState, Polarity, WuXing } from '../../src/core/types/domain.js';
 import { RecordingContext } from './helpers/recording-context.js';
 
-/** 受控状态：只覆盖本视图关心的字段（回合 / 玩家 / 比分）。 */
+/** 受控状态：只覆盖本视图关心的字段（回合 / 玩家 / 血量）。 */
 function stateWith(overrides: Partial<GameState> = {}): GameState {
   return { ...createInitialGameState(), ...overrides };
 }
@@ -147,29 +147,31 @@ describe('drawPixelCharacter：卡通修士造型', () => {
 });
 
 describe('CharacterView：双方角色卡投影', () => {
-  it('从只读快照投影回合、比分与当前行动方', () => {
+  it('从只读快照投影回合、血量与当前行动方', () => {
     const view = makeView();
     expect(view.round).toBe(0);
     expect(view.currentPlayer).toBeNull();
-    expect(view.scoreOf('P1')).toBe(0);
-    expect(view.scoreOf('P2')).toBe(0);
+    expect(view.hpOf('P1')).toBe(0);
+    expect(view.hpOf('P2')).toBe(0);
 
+    const initial = createInitialGameState();
     const state = stateWith({
       round: 7,
-      maxRounds: 60,
       currentPlayer: 'P2',
       players: {
-        P1: { score: 12, board: createInitialGameState().players.P1.board },
-        P2: { score: 34, board: createInitialGameState().players.P2.board },
+        P1: { hp: 4, board: initial.players.P1.board },
+        P2: { hp: 6, board: initial.players.P2.board },
       },
     });
     view.update(state, { isExtraTurn: false });
 
     expect(view.round).toBe(7);
-    expect(view.maxRounds).toBe(60);
     expect(view.currentPlayer).toBe('P2');
-    expect(view.scoreOf('P1')).toBe(12);
-    expect(view.scoreOf('P2')).toBe(34);
+    expect(view.hpOf('P1')).toBe(4);
+    expect(view.hpOf('P2')).toBe(6);
+    // 血量上限取规则初值（先手 6、后手 7），与当前血量无关
+    expect(view.maxHpOf('P1')).toBe(6);
+    expect(view.maxHpOf('P2')).toBe(7);
     expect(view.isExtraTurn).toBe(false);
   });
 
@@ -281,9 +283,17 @@ describe('CharacterView：双方角色卡投影', () => {
     const pillTexts = ctx.texts.filter(
       (line) => line.y >= leftPill.y && line.y <= leftPill.y + leftPill.h,
     );
-    expect(pillTexts.some((line) => line.text.includes('你 · 0分'))).toBe(true);
-    expect(pillTexts.some((line) => line.text.includes('天道 · 0分'))).toBe(true);
+    // 分数系统已取消：胶囊显示血量数字与归元进度，不再出现「分」。
+    expect(pillTexts.some((line) => line.text === '你 6')).toBe(true);
+    expect(pillTexts.some((line) => line.text === '天道 7')).toBe(true);
+    expect(pillTexts.some((line) => line.text.includes('分'))).toBe(false);
     expect(pillTexts.filter((line) => line.text === '归元 0/5')).toHaveLength(2);
+
+    // 回合数保留，但不再显示「x/上限」（血量版平时没有回合上限）。
+    expect(ctx.texts.some((line) => line.text === '回合 16')).toBe(true);
+    expect(ctx.texts.some((line) => line.text.startsWith('回合') && line.text.includes('/'))).toBe(
+      false,
+    );
 
     // 双方顶部各自有一排固定顺序（木 火 土 金 水）的紧凑五行状态栏。
     const statusLabels = ctx.texts.filter((line) =>
@@ -312,6 +322,48 @@ describe('CharacterView：双方角色卡投影', () => {
       expect(line.x - upperBound / 2).toBeGreaterThanOrEqual(10);
       expect(line.x + upperBound / 2).toBeLessThanOrEqual(365);
     }
+  });
+
+  it('顶部双血条：按剩余血量比例填充，掉血后缩短，归零后不再填充', () => {
+    const initial = createInitialGameState();
+    const render = (p1Hp: number, p2Hp: number): RecordingContext => {
+      const view = makeView();
+      view.update(
+        stateWith({
+          players: {
+            P1: { hp: p1Hp, board: initial.players.P1.board },
+            P2: { hp: p2Hp, board: initial.players.P2.board },
+          },
+        }),
+      );
+      const ctx = new RecordingContext();
+      view.render(ctx.asContext());
+      return ctx;
+    };
+
+    /** 取出两条血条的填充矩形（血条专用色），按 x 坐标从左到右：先己方、后对方。 */
+    const hpFills = (ctx: RecordingContext) =>
+      ctx.rects.filter((rect) => rect.color === '#ee8d77').sort((a, b) => a.x - b.x);
+
+    // 满血：先手 6/6、后手 7/7，两条血条都填满整个槽宽（胶囊宽 103 减去左右内边距 12）。
+    const full = hpFills(render(6, 7));
+    expect(full).toHaveLength(2);
+    const [p1Full, p2Full] = full;
+    expect(p1Full.w).toBeCloseTo(79, 5);
+    expect(p2Full.w).toBeCloseTo(79, 5);
+    // 先手血条在左胶囊内，后手血条在右胶囊内，互不重叠。
+    expect(p1Full.x).toBe(10 + 12);
+    expect(p2Full.x + p2Full.w).toBeCloseTo(375 - 10 - 12, 5);
+
+    // 掉血：先手 4/6、后手 7/7，只有先手血条按比例缩短（4/6 ≈ 52.67）。
+    const [p1Hurt, p2Hurt] = hpFills(render(4, 7));
+    expect(p1Hurt.w).toBeCloseTo(79 * (4 / 6), 5);
+    expect(p2Hurt.w).toBeCloseTo(79, 5);
+
+    // 归零：先手 0/6，不再画填充；后手血条不受影响。
+    const zero = hpFills(render(0, 7));
+    expect(zero).toHaveLength(1);
+    expect(zero[0].w).toBeCloseTo(79, 5);
   });
 
   it('未加载图集前不绘制旧版像素小人，加载高清图集后正确渲染角色立绘', () => {
@@ -394,8 +446,8 @@ describe('CharacterView：双方角色卡投影', () => {
       ...stateWith({ currentPlayer: 'P1' }),
       players: {
         ...stateWith().players,
-        P1: { ...stateWith().players.P1, score: 3 },
-        P2: { ...stateWith().players.P2, score: 5 },
+        P1: { ...stateWith().players.P1, hp: 3 },
+        P2: { ...stateWith().players.P2, hp: 5 },
       },
     });
     const ctx = new RecordingContext();
@@ -404,9 +456,9 @@ describe('CharacterView：双方角色卡投影', () => {
     // 顶部 88×112 小头像框与全宽大黑框均已取消，仅保留左右紧凑微光胶囊。
     expect(ctx.rects.filter((rect) => rect.w <= 120 && rect.h >= 80)).toHaveLength(0);
     expect(ctx.rects.every((rect) => rect.w < 140)).toBe(true);
-    // 顶部左右胶囊分别展示双方得分与归元进度。
-    expect(ctx.texts.some((t) => t.text.includes('你 · 3分'))).toBe(true);
-    expect(ctx.texts.some((t) => t.text.includes('天道 · 5分'))).toBe(true);
+    // 顶部左右胶囊分别展示双方血量与归元进度。
+    expect(ctx.texts.some((t) => t.text === '你 3')).toBe(true);
+    expect(ctx.texts.some((t) => t.text === '天道 5')).toBe(true);
     expect(ctx.texts.filter((t) => t.text === '归元 0/5')).toHaveLength(2);
 
     // 双方放大立绘位于左下 P1 与右上 P2 阵心对峙，高度明显放大。
@@ -534,8 +586,8 @@ describe('CharacterView: compact native result banner', () => {
   });
 });
 
-describe('CharacterView: 顶部五行状态栏 4 档与预览/结算脉冲', () => {
-  it('清晰绘制 0/1/2/-1 阴/阳分瓣、2+2 亢极赤橙外框，并响应预览呼吸与结算脉冲', () => {
+describe('CharacterView: 顶部五行状态栏 3 档与预览/结算脉冲', () => {
+  it('清晰绘制 0/1/2 阴/阳分瓣、2+2 亢极赤橙外框，并响应预览呼吸与结算脉冲', () => {
     const view = new CharacterView({ width: 375, safeTop: 24 });
     const base = stateWith();
     const state: GameState = {
@@ -547,7 +599,7 @@ describe('CharacterView: 顶部五行状态栏 4 档与预览/结算脉冲', () 
           board: {
             ...base.players.P1.board,
             [WuXing.WOOD]: { yin: 2, yang: 2 },
-            [WuXing.FIRE]: { yin: -1, yang: 1 },
+            [WuXing.FIRE]: { yin: 0, yang: 1 },
           },
         },
       },
@@ -561,7 +613,8 @@ describe('CharacterView: 顶部五行状态栏 4 档与预览/结算脉冲', () 
     const ctx = new RecordingContext();
     view.render(ctx.asContext());
 
-    // 2+2 亢极赤橙外框、预览暖金呼吸框、-1 赤红碎裂脉冲框均被绘制
+    // 2+2 亢极赤橙外框、预览暖金呼吸框、减侧赤红碎裂脉冲框均被绘制
+    // （脉冲的 -1 表示「这一下是减」，不是节点等级；道损档已取消）
     expect(ctx.calls).toContain('roundRect');
     expect(ctx.strokedRects.some((r) => r.color === '#ffd875')).toBe(true);
     expect(ctx.strokedRects.some((r) => r.color === '#ff6b35')).toBe(true);
