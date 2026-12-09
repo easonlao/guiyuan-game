@@ -11,15 +11,20 @@
  * 生命周期：抽天干 -> 符文降临 -> （玩家抉择 | 天道决策）-> 符文飞行 -> 棋盘投影 -> 连动 / 终局判定。
  */
 
-import { RuleSwitches } from '../core/logic/ActionCandidates.js';
+import {
+  getMinusTargetPolarity,
+  getPlusTargetPolarity,
+  RuleSwitches,
+} from '../core/logic/ActionCandidates.js';
 import { TurnManager } from '../core/logic/TurnManager.js';
-import { isNodeGuiYi } from '../core/logic/State.js';
+import { clampNodeLevel, isNodeGuiYi } from '../core/logic/State.js';
 import { BALANCED_WEIGHTS, createStrategy } from '../core/ai/Strategy.js';
 import { DecisionStrategy } from '../core/ai/types.js';
 import { createPRNG, PRNG } from '../core/utils/prng.js';
 import {
   ActionPayload,
   ActionType,
+  BoardState,
   GameState,
   NodeLevel,
   PlayerId,
@@ -30,6 +35,7 @@ import {
 } from '../core/types/domain.js';
 import { getActionTargetElement } from './action-button-formatter.js';
 import { isAttackAction } from './action-semantics.js';
+import { BackgroundImageAsset } from './character-atlas-loader.js';
 import { WUXING_PALETTE } from './pixel-art.js';
 import { drawLandscape, THEME } from './theme.js';
 import { Container } from './scene/container.js';
@@ -38,19 +44,16 @@ import {
   BoardActivePath,
   BoardCandidatePath,
   BoardView,
-  drawYinYangFish,
   resolveActionPath,
-  LEGEND_BASELINE_RATIO,
 } from './views/board-view.js';
 import { resolveCandidateTarget } from './candidate-target.js';
-import { resolvePreviewGhost } from './preview-target.js';
-import { CharacterView } from './views/character-view.js';
+import { resolvePreviewOutcome } from './preview-target.js';
+import { CharacterView, WuxingSlotHighlight } from './views/character-view.js';
 import {
+  ACTION_RESULT_COLLAPSED_HEIGHT,
   ActionResultView,
-  ACTION_LABEL,
   changedNodes,
-  describeNodeChange,
-  LEVEL_LABEL,
+  describeActionPreview,
   NodeChange,
 } from './views/action-result-view.js';
 import { RuneFlightView } from './views/rune-flight-view.js';
@@ -201,13 +204,25 @@ export class GameScene extends Container {
   private pendingAction: ActionPayload | null = null;
   /** `action:execute` 记录的完整载荷，供 `action:executed` 计算飞行落点。 */
   private actionInFlight: ActionPayload | null = null;
-  private readonly pendingCelebrations = new Set<PlayerId>();
+  private readonly pendingCelebrations = new Map<string, { player: PlayerId; element: WuXing }>();
   private actionBefore: GameState | null = null;
   private lastShowdown: { tianGan: TianGanInfo; success: boolean } | null = null;
   private unsubscribes: (() => void)[] = [];
 
   /** 视口在对局中变化时，符文层延到下一个回合开始前重建（不打断当前动效）。 */
   private runeFlightStale = false;
+  /** 受击轻微震屏计时器、总时长与幅度（像素）。 */
+  private shakeTimer = 0;
+  private shakeDuration = 0.22;
+  private shakeAmplitude = 3.2;
+  /** 强破贯体顿帧计时器（秒）。 */
+  private hitStopTimer = 0;
+  private backgroundImage: BackgroundImageAsset | null = null;
+
+  /** 注入战斗背景图（传 null 回退至程序化深空渐变背景）。 */
+  public setBackgroundImage(bg: BackgroundImageAsset | null): void {
+    this.backgroundImage = bg;
+  }
 
   public constructor(options: GameSceneOptions) {
     super();
@@ -222,7 +237,7 @@ export class GameScene extends Container {
     this.celebrateHold = options.celebrateHold ?? DEFAULT_CELEBRATE_HOLD;
     this.entranceDuration = options.entranceDuration ?? 0.8;
     this.flightDuration = options.flightDuration ?? 0.55;
-    this.impactDuration = options.impactDuration ?? 0.35;
+    this.impactDuration = options.impactDuration ?? 0.44;
     this.resultHold = options.resultHold ?? 0.65;
     // 规则开关绑定到 AI 估值器（策略层）；候选生成不读 rules。
     this.strategy = createStrategy(BALANCED_WEIGHTS, { rules: this.rules });
@@ -241,6 +256,9 @@ export class GameScene extends Container {
       safeTop: this.safeTop,
       compact: this.height < 650 || this.safeTop > 24,
     });
+    this.characters.setInterleavedWithBoard(true);
+    this.characters.syncWithBoard(this.board);
+    this.board.setCharacterLayerRenderer((ctx) => this.characters.renderCharacters(ctx));
     this.actionBar = this.buildActionBar(this._turnManager);
     this.actionBar.visible = false;
     this.placeActionBar();
@@ -272,8 +290,12 @@ export class GameScene extends Container {
   /** 切换表现阶段：连线高亮、候选落点弧与阶段一致（只有 `awaiting-player` 有待定动作）。 */
   private setPhase(phase: GameScenePhase): void {
     this._phase = phase;
-    // 阶段一变，上一次按住留下的预览（箭头 / 幽灵态）立即作废；预览只在按住期间存在。
+    // 阶段一变，上一次按住留下的预览（箭头 / 幽灵态 / 底部预览）立即作废；预览只在悬停或按住期间存在。
     this.board.setPreview(null);
+    if (phase !== 'awaiting-player') {
+      this.characters.setWuxingPreview(null);
+      this.lastAction.clearPreview();
+    }
     this.board.setActivePaths(this.activePathsFor(phase));
     this.board.setCandidates(this.candidatesFor(phase));
     this.placeResult();
@@ -343,6 +365,7 @@ export class GameScene extends Container {
     this.layoutBoard();
     this.runeFlight.syncCenter();
     this.characters.resize(width, this.safeTop, this.height < 650 || this.safeTop > 24);
+    this.characters.syncWithBoard(this.board);
     this.placeActionBar();
     if (this._phase === 'idle' || this._phase === 'game-over') {
       this.replaceRuneFlight();
@@ -350,6 +373,29 @@ export class GameScene extends Container {
     } else {
       this.runeFlightStale = true;
     }
+  }
+
+  /** 受击轻微震屏偏移（仅在渲染时施加衰减偏移，不修改节点 `x` / `y`）。 */
+  public get shakeOffset(): { readonly x: number; readonly y: number } {
+    if (this.shakeTimer <= 0 || this.shakeDuration <= 0) {
+      return { x: 0, y: 0 };
+    }
+    const progress = Math.min(1, this.shakeTimer / this.shakeDuration);
+    const phase = (this.shakeDuration - this.shakeTimer) * 72;
+    return {
+      x: Math.sin(phase) * this.shakeAmplitude * progress,
+      y: Math.cos(phase * 1.3) * this.shakeAmplitude * 0.65 * progress,
+    };
+  }
+
+  private triggerShake(amplitude = 3.2, duration = 0.22): void {
+    this.shakeAmplitude = amplitude;
+    this.shakeDuration = duration;
+    this.shakeTimer = duration;
+  }
+
+  private triggerHitStop(duration = 0.065): void {
+    this.hitStopTimer = Math.max(this.hitStopTimer, duration);
   }
 
   /** 开局：抽第一个天干并播放降临。重复调用无副作用。 */
@@ -370,6 +416,8 @@ export class GameScene extends Container {
     this.pendingCelebrations.clear();
     this.actionBefore = null;
     this.runeFlight.cancel();
+    this.shakeTimer = 0;
+    this.hitStopTimer = 0;
     this.x = 0;
     this.y = 0;
     // 终局胜 / 负的持续姿势不跨局残留。
@@ -395,6 +443,7 @@ export class GameScene extends Container {
     this.runeFlight.cancel();
     this.characters.resetFeedback();
     this.lastAction.reset();
+    this.shakeTimer = 0;
     this.timer = 0;
     this.setPhase('idle');
   }
@@ -405,10 +454,19 @@ export class GameScene extends Container {
    */
   public update(dt: number): void {
     const phaseBefore = this._phase;
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+    }
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+      return;
+    }
+    // 先推进双阵公转与表现层时钟，保证飞行动效同帧拿到的槽位坐标一致。
+    this.board.tick(dt);
     this.characters.updateTimers(dt);
     this.runeFlight.update(dt);
-    // 法盘只借时钟推进归一 / 亢极柔光；盘面投影仍由状态变更驱动（`board.update`）。
-    this.board.tick(dt);
+    this.actionBar.update(dt);
+    this.lastAction.update(dt);
     if (this._phase === 'result') {
       if (phaseBefore !== 'result') return;
       this.timer -= dt;
@@ -459,10 +517,12 @@ export class GameScene extends Container {
       this.presentGameOver(before);
       return;
     }
+    this.lastAction.clearPreview();
+    this.lastAction.fadeOut(Math.min(0.18, this.entranceDuration * 0.5));
     this.projectBoards(state);
-    this.hideActionBar();
+    this.hideActionBar(true);
     if (actions.length > 1) this.actionBar.refresh();
-    this.announceTurnStart(state, tianGan, actions);
+    this.announceTurnStart(state);
 
     if (tianGan === null) {
       this.afterEntrance();
@@ -476,8 +536,9 @@ export class GameScene extends Container {
     });
   }
 
-  /** 降临结束：进入玩家抉择 / 自动流转 / 天道推演三者之一。 */
+  /** 降临结束：确保旧战报彻底清空后进入玩家抉择 / 自动流转 / 天道推演三者之一。 */
   private afterEntrance(): void {
+    this.lastAction.clearResult();
     const state = this._turnManager.getState();
     const actions = this._turnManager.getAvailableActions();
     if (state.currentPlayer === 'P2') {
@@ -493,8 +554,7 @@ export class GameScene extends Container {
       return;
     }
     this.setPhase('awaiting-player');
-    this.actionBar.visible = true;
-    this.actionBar.interactive = true;
+    this.actionBar.showAt(this.height - this.safeBottom - this.actionBar.contentHeight);
     this.actionBar.refresh();
     this.placeActionBar();
   }
@@ -549,8 +609,8 @@ export class GameScene extends Container {
     const beforeState = this.actionBefore;
     const changes = changedNodes(beforeState, state).sort(
       (a, b) =>
-        Number(b.player === resolved.player && b.element === resolved.element) -
-        Number(a.player === resolved.player && a.element === resolved.element),
+        Number(a.player === resolved.player && a.element === resolved.element) -
+        Number(b.player === resolved.player && b.element === resolved.element),
     );
     const targetChanges = changes.filter(
       (change) => change.player === resolved.player && change.element === resolved.element,
@@ -570,32 +630,141 @@ export class GameScene extends Container {
     this.actionBefore = null;
     const isAttack = isAttackAction(event.actionType);
 
-    this.hideActionBar();
+    this.hideActionBar(false);
     const stemLabel = this.visualStem?.name ?? '';
-    const actionTitle = `${actor === 'P1' ? '你' : '天道'} · ${ACTION_LABEL[event.actionType]}`;
-    const compact = this.height < 650 && this.safeTop > 24;
-    this.characters.showBanner(
-      actionTitle,
-      `${stemLabel} · ${this.visualStem === null ? '' : WUXING_PALETTE[this.visualStem.element].name}${this.visualStem?.polarity === Polarity.YANG ? '阳' : '阴'}\n${event.actionType === ActionType.PASS ? '原地消散 · 无节点变化' : `${compact ? '→ ' : '作用于 '}${target.player === 'P1' ? '你' : '天道'}·${WUXING_PALETTE[target.element].name}${compact ? '' : '·'}${target.polarity === Polarity.YIN ? '阴' : '阳'}`}`,
-    );
     this.characters.update(beforeState ?? state, {
       isExtraTurn: this._turnManager.isExtraTurnActive(),
       actingPlayer: actor,
     });
-    this.characters.playAction(actor, event.actionType, this.flightDuration, this.impactDuration);
+    const hasBodyHit = targetChanges.some((change) => change.after === -1 && change.before >= 0);
+    const hasBallHit = targetChanges.some(
+      (change) => change.before > 0 && change.after < change.before,
+    );
+    const hitBody = isAttack && hasBodyHit;
+    const hitBall = isAttack && hasBallHit && !hitBody;
+    const stage1HitsBall = event.actionType === ActionType.BURST_ATK && hasBallHit;
+
+    const timingScale = this.flightDuration / 0.55;
+    const isRefinement =
+      event.actionType === ActionType.CONVERT ||
+      event.actionType === ActionType.TRANS ||
+      event.actionType === ActionType.AUTO;
+    const actionFlightDuration = isRefinement
+      ? 1.35 * timingScale
+      : event.actionType === ActionType.BURST
+        ? 1.42 * timingScale
+        : event.actionType === ActionType.BURST_ATK
+          ? 1.15 * timingScale
+          : event.actionType === ActionType.DISSIPATE
+            ? 0.68 * timingScale
+            : this.flightDuration;
+    const actionImpactDuration = isRefinement
+      ? this.impactDuration * 0.92
+      : event.actionType === ActionType.BURST
+        ? this.impactDuration * 0.95
+        : this.impactDuration;
+    const burstSourceElement = action?.sourceElement ?? this.visualStem?.element;
+    const burstStages =
+      (event.actionType === ActionType.BURST || event.actionType === ActionType.BURST_ATK) &&
+      beforeState !== null &&
+      burstSourceElement !== undefined
+        ? buildBurstIntermediateStates(
+            beforeState,
+            event.actionType,
+            actor,
+            burstSourceElement,
+            target,
+            action?.consumePolarity,
+          )
+        : null;
+
+    this.characters.playAction(
+      actor,
+      event.actionType,
+      actionFlightDuration,
+      actionImpactDuration,
+      target.element,
+    );
 
     // 法盘已是双环（行动前等级），飞行期不再换盘；落点后才投影结算结果。
     this.setPhase('flying');
+    this.characters.setWuxingPreview(null);
+    this.lastAction.reset();
     this.runeFlight.flyTo(target.player, target.element, target.polarity, {
       actionType: event.actionType,
+      actor,
+      from: this.characters.getPalmPosition(actor),
+      sourceElement: burstSourceElement,
       secondaryPolarity,
-      showImpact: targetChanges.length > 0,
+      duration: actionFlightDuration,
+      impactDuration: actionImpactDuration,
+      bodyTarget: isAttack ? this.characters.getChestPosition(opponentOf(actor)) : undefined,
+      hitBall: hitBall || stage1HitsBall,
+      hitBody,
+      stage1HitsBall,
+      pass1Overload: burstStages?.pass1Overload ?? false,
+      pass2Overload: burstStages?.pass2Overload ?? false,
+      showImpact: targetChanges.length > 0 || (burstStages?.pass2Overload ?? false),
+      onBurstDrain:
+        burstStages === null || beforeState === null || burstSourceElement === undefined
+          ? undefined
+          : () => {
+              this.board.update(burstStages.afterDrain.P1, burstStages.afterDrain.P2);
+              this.characters.update(withUpdatedBoards(beforeState, burstStages.afterDrain), {
+                actingPlayer: actor,
+              });
+              this.characters.triggerWuxingPulse(
+                actor,
+                burstSourceElement,
+                burstStages.consumePolarity,
+                -1,
+              );
+            },
+      onBurstFirstHit:
+        burstStages === null || beforeState === null
+          ? undefined
+          : () => {
+              this.board.update(burstStages.afterHit1.P1, burstStages.afterHit1.P2);
+              this.characters.update(withUpdatedBoards(beforeState, burstStages.afterHit1), {
+                actingPlayer: actor,
+              });
+              if (burstStages.pass1Polarity !== null && burstStages.pass1Delta !== 0) {
+                this.characters.triggerWuxingPulse(
+                  target.player,
+                  target.element,
+                  burstStages.pass1Polarity,
+                  burstStages.pass1Delta,
+                );
+              }
+            },
       onImpact: () => {
         this.projectBoards(state);
         this.characters.update(
           { ...state, round: beforeState?.round ?? state.round },
           { actingPlayer: actor },
         );
+        if (burstStages !== null) {
+          if (burstStages.pass2Polarity !== null && burstStages.pass2Delta !== 0) {
+            this.characters.triggerWuxingPulse(
+              target.player,
+              target.element,
+              burstStages.pass2Polarity,
+              burstStages.pass2Delta,
+            );
+          }
+        } else {
+          for (const change of changes) {
+            const delta = change.after - change.before;
+            if (delta !== 0) {
+              this.characters.triggerWuxingPulse(
+                change.player,
+                change.element,
+                change.polarity,
+                delta,
+              );
+            }
+          }
+        }
         this.showActionResult(
           actor,
           event.actionType,
@@ -603,16 +772,25 @@ export class GameScene extends Container {
           changes,
           targetChanges.length === 0,
         );
-        if (isAttack && targetChanges.some((change) => change.after < change.before)) {
+        if (hitBody) {
+          this.triggerHitStop(0.09);
+          this.triggerShake(6.5, 0.28);
           this.characters.setExpression(
             opponentOf(actor),
             'hurt',
-            Math.max(this.expressionHold, this.impactDuration),
-            Math.min(0.08, this.impactDuration * 0.3),
+            Math.max(this.expressionHold, actionImpactDuration),
+            Math.min(0.08, actionImpactDuration * 0.3),
           );
+        } else if (hitBall) {
+          this.triggerHitStop(0.04);
+          this.triggerShake(2.5, 0.22);
+        } else if (event.actionType === ActionType.DISSIPATE && targetChanges.length > 0) {
+          this.triggerShake(3.2, 0.24);
+        } else if (event.actionType === ActionType.BURST && targetChanges.length > 0) {
+          this.triggerShake(2.2, 0.18);
         }
-        for (const player of this.pendingCelebrations) {
-          this.characters.setExpression(player, 'celebrate', this.celebrateHold, 0.08);
+        for (const { player, element } of this.pendingCelebrations.values()) {
+          this.board.triggerGuiYiCelebration(player, element, this.celebrateHold);
         }
         this.pendingCelebrations.clear();
       },
@@ -626,7 +804,7 @@ export class GameScene extends Container {
 
   /**
    * `node:stateChanged`：某侧由 <1 变 ≥1 且该节点达成归一（核心真源 `isNodeGuiYi`）——
-   * 按归属方在对应角色上播庆祝（票 03）。事件派发时 `turnManager.getState()` 已是新状态。
+   * 在刚达成归一的那颗太极球自身位置触发翠金谐振光环 + 星芒涟漪，不再让人物发黄光。
    */
   private handleNodeStateChanged(event: {
     player: PlayerId;
@@ -640,8 +818,14 @@ export class GameScene extends Container {
     }
     const node = this._turnManager.getState().players[event.player].board[event.element];
     if (isNodeGuiYi(node)) {
-      if (this._phase === 'flying') this.pendingCelebrations.add(event.player);
-      else this.characters.setExpression(event.player, 'celebrate', this.celebrateHold);
+      if (this._phase === 'flying') {
+        this.pendingCelebrations.set(`${event.player}:${event.element}`, {
+          player: event.player,
+          element: event.element,
+        });
+      } else {
+        this.board.triggerGuiYiCelebration(event.player, event.element, this.celebrateHold);
+      }
     }
   }
 
@@ -658,13 +842,6 @@ export class GameScene extends Container {
       stem,
       changes,
       targetUnchanged && action !== ActionType.PASS ? '目标阴阳未变' : undefined,
-    );
-    const compact = this.height < 650 && this.safeTop > 24;
-    this.characters.showBanner(
-      `${actor === 'P1' ? '你' : '天道'} · ${ACTION_LABEL[action]}${compact ? '' : '已结算'}`,
-      changes.length === 0
-        ? '未改变阴阳状态'
-        : `${targetUnchanged ? '目标阴阳未变\n' : ''}${describeNodeChange(changes[0])}${!compact && changes.length > 1 ? `\n共${changes.length}处 · 下方可展开` : ''}`,
     );
     this.placeResult();
   }
@@ -691,7 +868,7 @@ export class GameScene extends Container {
     this.setPhase('game-over');
     this.pendingAction = null;
     this.timer = 0;
-    this.hideActionBar();
+    this.hideActionBar(true);
     this.characters.update(state, { isExtraTurn: false });
 
     const showdown = this.lastShowdown;
@@ -755,27 +932,18 @@ export class GameScene extends Container {
     this.characters.setExpression(opponentOf(winner), 'lose', 0);
   }
 
-  /** 回合开始的播报：连动标记、天干名与「势在必行」的自动流转提示。 */
-  private announceTurnStart(
-    state: GameState,
-    tianGan: TianGanInfo | null,
-    actions: readonly ActionPayload[],
-  ): void {
+  /** 回合开始的播报：仅保留清晰行动方提示（你的回合 / 天道回合）。 */
+  private announceTurnStart(state: GameState): void {
     const isExtraTurn = this._turnManager.isExtraTurnActive();
     const isPlayer = state.currentPlayer === 'P1';
-    const who = isPlayer ? '你' : '天道';
-    const main = isExtraTurn ? `${who}的连动回合` : `${who}的回合`;
-    const stemText =
-      tianGan === null
-        ? ''
-        : `${tianGan.name} · ${WUXING_PALETTE[tianGan.element].name}${tianGan.polarity === Polarity.YANG ? '阳' : '阴'}`;
-    const prompt = !isPlayer
-      ? '天道选择法术'
-      : actions.length === 1
-        ? ACTION_LABEL[actions[0].actionType]
-        : '请选择法术';
-    const sub = `${stemText}\n${prompt}`;
-    this.characters.showBanner(main, sub);
+    const main = isPlayer
+      ? isExtraTurn
+        ? '你的连动回合'
+        : '你的回合'
+      : isExtraTurn
+        ? '天道连动回合'
+        : '天道回合';
+    this.characters.showBanner(main);
   }
 
   /** 一次投影双方的棋盘到法盘双环（只读快照，不写回；ADR 0015）。 */
@@ -783,9 +951,13 @@ export class GameScene extends Container {
     this.board.update(state.players.P1.board, state.players.P2.board);
   }
 
-  private hideActionBar(): void {
-    this.actionBar.visible = false;
-    this.actionBar.interactive = false;
+  private hideActionBar(immediate = false): void {
+    if (immediate) {
+      this.actionBar.hideImmediate();
+    } else {
+      this.actionBar.dismiss();
+    }
+    this.placeResult();
   }
 
   /** 把操作面板底对齐到安全区底部：按钮实测多高就占多高，不留空档。 */
@@ -800,16 +972,11 @@ export class GameScene extends Container {
     const buttonHeight = compact
       ? ACTION_BAR_RESERVED_HEIGHT
       : Math.max(ACTION_BAR_RESERVED_HEIGHT, this.actionBar?.contentHeight ?? 0);
-    this.board.resize(
-      this.width,
-      this.height,
-      compact
-        ? {
-            top: this.safeTop + (compact ? 88 : 128),
-            bottom: this.height - this.safeBottom - buttonHeight - (compact ? 94 : 72),
-          }
-        : undefined,
-    );
+    this.board.resize(this.width, this.height, {
+      top: this.safeTop + (compact ? 72 : 58),
+      bottom: this.height - this.safeBottom - buttonHeight - 42,
+    });
+    this.characters?.syncWithBoard(this.board);
   }
 
   private buildActionBar(turnManager: TurnManager): ActionBarView {
@@ -832,11 +999,71 @@ export class GameScene extends Container {
   private previewAction(action: ActionPayload | null): void {
     if (action === null || this._phase !== 'awaiting-player') {
       this.board.setPreview(null);
+      this.characters.setWuxingPreview(null);
+      this.lastAction.clearPreview();
       return;
     }
+    const state = this._turnManager.getState();
     const tianGan = this._turnManager.getCurrentTianGan();
     const path = tianGan === null ? null : resolveActionPath(action.actionType, tianGan.element);
-    const ghost = resolvePreviewGhost(action, this._turnManager.getState());
+    const { ghost, nextState } = resolvePreviewOutcome(action, state);
+    this.lastAction.setPreview(describeActionPreview(action, state, nextState));
+    this.placeResult();
+    const statusHighlights: WuxingSlotHighlight[] = [];
+    const isBurst =
+      action.actionType === ActionType.BURST || action.actionType === ActionType.BURST_ATK;
+    const consumeElement = action.sourceElement ?? tianGan?.element;
+    const consumePolarity =
+      action.consumePolarity ??
+      (action.actionType === ActionType.BURST ? Polarity.YIN : Polarity.YANG);
+    const sourceConsume =
+      isBurst && consumeElement !== undefined
+        ? {
+            player: action.player,
+            element: consumeElement,
+            polarity: consumePolarity,
+            delta: -1,
+          }
+        : null;
+    if (sourceConsume !== null) {
+      statusHighlights.push({
+        ...sourceConsume,
+        kind: 'consume',
+      });
+    }
+    const totalDelta =
+      ghost === null
+        ? 0
+        : ghost.after.yin - ghost.before.yin + (ghost.after.yang - ghost.before.yang);
+    const targetBadge =
+      ghost !== null && totalDelta !== 0
+        ? {
+            player: ghost.player,
+            element: ghost.element,
+            delta: totalDelta,
+          }
+        : null;
+    if (ghost !== null) {
+      if (ghost.after.yin !== ghost.before.yin) {
+        statusHighlights.push({
+          player: ghost.player,
+          element: ghost.element,
+          polarity: Polarity.YIN,
+          delta: ghost.after.yin - ghost.before.yin,
+          kind: 'target',
+        });
+      }
+      if (ghost.after.yang !== ghost.before.yang) {
+        statusHighlights.push({
+          player: ghost.player,
+          element: ghost.element,
+          polarity: Polarity.YANG,
+          delta: ghost.after.yang - ghost.before.yang,
+          kind: 'target',
+        });
+      }
+    }
+    this.characters.setWuxingPreview(statusHighlights.length > 0 ? statusHighlights : null);
     this.board.setPreview({
       path,
       convert:
@@ -857,6 +1084,8 @@ export class GameScene extends Container {
               yin: ghost.after.yin,
               yang: ghost.after.yang,
             },
+      sourceConsume,
+      targetBadge,
     });
   }
 
@@ -902,55 +1131,47 @@ export class GameScene extends Container {
 
   /** 底色与中央道场光晕（各视图画在其上）。 */
   protected override renderSelf(ctx: CanvasRenderingContext2D): void {
-    drawLandscape(ctx, this.width, this.height);
+    const bg = this.backgroundImage;
+    if (bg !== null && bg.width > 0 && bg.height > 0) {
+      const scale = Math.max(this.width / bg.width, this.height / bg.height);
+      const drawW = bg.width * scale;
+      const drawH = bg.height * scale;
+      const dx = (this.width - drawW) / 2;
+      const dy = (this.height - drawH) / 2;
+      ctx.drawImage(bg.image, 0, 0, bg.width, bg.height, dx, dy, drawW, drawH);
+      ctx.fillStyle = 'rgba(6, 10, 20, 0.12)';
+      ctx.fillRect(0, 0, this.width, this.height);
+    } else {
+      drawLandscape(ctx, this.width, this.height);
+    }
     ctx.save();
-    ctx.textAlign = 'left';
+    ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = THEME.gold;
-    ctx.font = `bold 18px ${THEME.font}`;
-    ctx.fillText('归元弈', 18, this.safeTop + 13);
+    ctx.fillStyle = 'rgba(216, 184, 118, 0.14)';
+    ctx.font = `10px ${THEME.font}`;
+    ctx.fillText('归元弈', this.width / 2, this.safeTop + 3);
     ctx.restore();
   }
 
   public override render(ctx: CanvasRenderingContext2D): void {
-    super.render(ctx);
+    const shake = this.shakeOffset;
     ctx.save();
-    this.drawDecisionGuide(ctx);
+    if (shake.x !== 0 || shake.y !== 0) {
+      ctx.translate(shake.x, shake.y);
+    }
+    super.render(ctx);
     ctx.restore();
   }
 
   private placeResult(): void {
     if (this.lastAction === undefined) return;
     this.lastAction.resize(this.width - 20);
-    const compact = this.height < 650 || this.safeTop > 24;
-    const buttonHeight = compact
-      ? ACTION_BAR_RESERVED_HEIGHT
-      : Math.max(ACTION_BAR_RESERVED_HEIGHT, this.actionBar?.contentHeight ?? 0);
-    this.lastAction.y = this.height - this.safeBottom - buttonHeight - 42;
-  }
-
-  /** One permanent legend; the readable last-action strip owns the remaining footer. */
-  private drawDecisionGuide(ctx: CanvasRenderingContext2D): void {
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = THEME.muted;
-    ctx.font = `11px ${THEME.font}`;
-    const b = this.board.layout;
-    const yGui = b.centerY + b.outerRadius + b.sealSize * LEGEND_BASELINE_RATIO;
-    // 「木示例」与「左阴 · 右阳」在 yGui 行与归元进度同排分列，省出一行垂直空间避让上一招
-    ctx.fillText('木示例', (this.width * 0.5) / 4 - 13, yGui);
-    ctx.fillText('左阴 · 右阳', this.width / 2, yGui);
-
-    const yLevels = yGui + 20;
-    for (const [index, level] of ([-1, 0, 1, 2] as const).entries()) {
-      const column = (this.width * (index + 0.5)) / 4;
-      drawYinYangFish(ctx, column - 13, yLevels, 7, Polarity.YIN, level, WuXing.WOOD);
-      drawYinYangFish(ctx, column - 13, yLevels, 7, Polarity.YANG, level, WuXing.WOOD);
-      ctx.fillStyle = THEME.ivory;
-      ctx.textAlign = 'left';
-      // 文案与上一招变化条共用同一张正名表，结构上保证一致（ADR 0018）。
-      ctx.fillText(LEVEL_LABEL[level], column - 2, yLevels);
-    }
+    const hasButtons =
+      this.actionBar.visible && !this.actionBar.isDismissing && this.actionBar.contentHeight > 0;
+    const bottomEdge = hasButtons
+      ? this.height - this.safeBottom - this.actionBar.contentHeight - 8
+      : this.height - this.safeBottom - 8;
+    this.lastAction.y = bottomEdge - ACTION_RESULT_COLLAPSED_HEIGHT;
   }
 }
 
@@ -985,4 +1206,118 @@ function resolveActionTarget(
     Polarity.YANG;
   const isAttack = isAttackAction(actionType);
   return { player: isAttack ? opponentOf(actor) : actor, element, polarity };
+}
+
+function withUpdatedBoards(
+  state: GameState,
+  boards: { readonly P1: BoardState; readonly P2: BoardState },
+): GameState {
+  return {
+    ...state,
+    players: {
+      ...state.players,
+      P1: { ...state.players.P1, board: boards.P1 },
+      P2: { ...state.players.P2, board: boards.P2 },
+    },
+  };
+}
+
+/** 构造强化 (BURST) / 强破 (BURST_ATK) 动画中段的两帧法盘快照：源节点抽离（-1）与一发命中，以及两发各自的亢极反噬标记。 */
+function buildBurstIntermediateStates(
+  beforeState: GameState,
+  actionType: ActionType.BURST | ActionType.BURST_ATK,
+  actor: PlayerId,
+  sourceElement: WuXing,
+  target: ActionTarget,
+  explicitConsumePolarity?: Polarity,
+): {
+  consumePolarity: Polarity;
+  afterDrain: { P1: BoardState; P2: BoardState };
+  afterHit1: { P1: BoardState; P2: BoardState };
+  pass1Polarity: Polarity | null;
+  pass1Delta: number;
+  pass1Overload: boolean;
+  pass2Polarity: Polarity | null;
+  pass2Delta: number;
+  pass2Overload: boolean;
+} {
+  const consumePolarity =
+    explicitConsumePolarity ?? (actionType === ActionType.BURST ? Polarity.YIN : Polarity.YANG);
+  const afterDrain = {
+    P1: { ...beforeState.players.P1.board },
+    P2: { ...beforeState.players.P2.board },
+  };
+  const sourceBefore = beforeState.players[actor].board[sourceElement];
+  afterDrain[actor] = {
+    ...afterDrain[actor],
+    [sourceElement]: {
+      ...sourceBefore,
+      [consumePolarity]: clampNodeLevel(sourceBefore[consumePolarity] - 1),
+    },
+  };
+
+  const afterHit1 = {
+    P1: { ...afterDrain.P1 },
+    P2: { ...afterDrain.P2 },
+  };
+  const beforeTarget = afterDrain[target.player][target.element];
+
+  if (actionType === ActionType.BURST) {
+    const p1 = getPlusTargetPolarity(beforeTarget);
+    const pass1Overload = p1 === null;
+    const pass1Polarity = p1 ?? Polarity.YIN;
+    const pass1Delta = pass1Overload ? -1 : 1;
+    const after1Node = {
+      ...beforeTarget,
+      [pass1Polarity]: clampNodeLevel(beforeTarget[pass1Polarity] + pass1Delta),
+    };
+    afterHit1[target.player] = {
+      ...afterHit1[target.player],
+      [target.element]: after1Node,
+    };
+    const p2 = getPlusTargetPolarity(after1Node);
+    const pass2Overload = p2 === null;
+    const pass2Polarity = p2 ?? Polarity.YIN;
+    const pass2Delta = pass2Overload ? -1 : 1;
+    return {
+      consumePolarity,
+      afterDrain,
+      afterHit1,
+      pass1Polarity,
+      pass1Delta,
+      pass1Overload,
+      pass2Polarity,
+      pass2Delta,
+      pass2Overload,
+    };
+  }
+
+  const p1 = getMinusTargetPolarity(beforeTarget);
+  const pass1Polarity = p1;
+  const pass1Delta = p1 === null ? 0 : -1;
+  let after1Node = beforeTarget;
+  if (p1 !== null) {
+    after1Node = {
+      ...beforeTarget,
+      [p1]: clampNodeLevel(beforeTarget[p1] - 1),
+    };
+    afterHit1[target.player] = {
+      ...afterHit1[target.player],
+      [target.element]: after1Node,
+    };
+  }
+  const p2 = getMinusTargetPolarity(after1Node);
+  const pass2Polarity = p2;
+  const pass2Delta = p2 === null ? 0 : -1;
+  return {
+    consumePolarity,
+    afterDrain,
+    afterHit1,
+    pass1Polarity,
+    pass1Delta,
+    pass1Overload: false,
+    pass2Polarity,
+    pass2Delta,
+    pass2Overload: false,
+  };
 }

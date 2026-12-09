@@ -1,10 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { GameScene, describeAutoFlow } from '../../src/minigame/game-scene.js';
 import { LEVEL_LABEL } from '../../src/minigame/views/action-result-view.js';
 import {
   CANDIDATE_BREATH_PERIOD,
   PREVIEW_BREATH_SPEED,
-  LEGEND_BASELINE_RATIO,
 } from '../../src/minigame/views/board-view.js';
 import { InputManager } from '../../src/minigame/scene/input-manager.js';
 import { Button } from '../../src/minigame/scene/button.js';
@@ -107,7 +106,7 @@ describe('GameScene：唯一候选自动流转（场景级逐类覆盖）', () =
   function expectSingleAutoFlow(
     scene: GameScene,
     expected: ActionType,
-    expectedSubText: string,
+    _expectedSubText: string,
   ): GameState {
     advanceUntil(scene, () => scene.phase === 'auto-pending');
     expect(scene.turnManager.getAvailableActions().map((action) => action.actionType)).toEqual([
@@ -119,10 +118,7 @@ describe('GameScene：唯一候选自动流转（场景级逐类覆盖）', () =
     expect(scene.actionBar.visible).toBe(false);
     expect(scene.actionBar.interactive).toBe(false);
     expect(scene.actionBar.getButtons().every((button) => button.disabled)).toBe(true);
-    expect(scene.characters.bannerSubText).toContain(scene.turnManager.getCurrentTianGan()!.name);
-    expect(scene.characters.bannerSubText).toContain(
-      expectedSubText.includes('调息') ? '调息' : expectedSubText.includes('化') ? '化' : '消散',
-    );
+    expect(scene.characters.bannerSubText).toBe('');
     return scene.turnManager.getState();
   }
 
@@ -171,11 +167,11 @@ describe('GameScene：唯一候选自动流转（场景级逐类覆盖）', () =
 
     expect(scene.phase).toBe('awaiting-player');
     expect(scene.actionBar.getButtons().map((button) => button.label)).toEqual([
-      '【强化】',
-      '【强破】',
+      '强化 · 木→火',
+      '强破 · 攻土',
     ]);
 
-    const burst = scene.actionBar.getButtons().find((button) => button.label === '【强化】');
+    const burst = scene.actionBar.getButtons().find((button) => button.label === '强化 · 木→火');
     expect(burst).toBeDefined();
     tapButton(input, burst as Button);
     advanceUntil(scene, () => scene.turnManager.isExtraTurnActive());
@@ -208,11 +204,11 @@ describe('GameScene：唯一候选自动流转（场景级逐类覆盖）', () =
       ActionType.BURST_ATK,
     ]);
     expect(scene.actionBar.getButtons().map((button) => button.label)).toEqual([
-      '【强化】',
-      '【强破】',
+      '强化 · 木→火',
+      '强破 · 攻土',
     ]);
 
-    const burstAtk = scene.actionBar.getButtons().find((button) => button.label === '【强破】');
+    const burstAtk = scene.actionBar.getButtons().find((button) => button.label === '强破 · 攻土');
     expect(burstAtk).toBeDefined();
     tapButton(input, burstAtk as Button);
     advanceUntil(scene, () => scene.turnManager.isExtraTurnActive());
@@ -239,7 +235,7 @@ describe('GameScene：唯一候选自动流转（场景级逐类覆盖）', () =
     scene.start();
     advance(scene, 0.15);
 
-    const burst = scene.actionBar.getButtons().find((button) => button.label === '【强化】');
+    const burst = scene.actionBar.getButtons().find((button) => button.label === '强化 · 木→火');
     expect(burst).toBeDefined();
     tapButton(input, burst as Button);
     advanceUntil(scene, () => scene.turnManager.isExtraTurnActive());
@@ -268,7 +264,7 @@ describe('GameScene：唯一候选自动流转（场景级逐类覆盖）', () =
     scene.start();
     advance(scene, 0.15);
 
-    const burstAtk = scene.actionBar.getButtons().find((button) => button.label === '【强破】');
+    const burstAtk = scene.actionBar.getButtons().find((button) => button.label === '强破 · 攻土');
     expect(burstAtk).toBeDefined();
     tapButton(input, burstAtk as Button);
     expect(scene.turnManager.isExtraTurnActive()).toBe(true);
@@ -331,10 +327,10 @@ describe('GameScene：回合生命周期与交互契约', () => {
     expect(scene.actionBar.visible).toBe(true);
     expect(scene.characters.currentPlayer).toBe('P1');
     expect(scene.characters.bannerText).toBe('你的回合');
-    expect(scene.characters.bannerSubText).toBe('甲 · 木阳\n请选择法术');
+    expect(scene.characters.bannerSubText).toBe('');
 
     const labels = scene.actionBar.getButtons().map((button) => button.label);
-    expect(labels).toEqual(['【调息】', '【破】']);
+    expect(labels).toEqual(['调息 · 转阴', '破 · 攻土']);
     expect(() => scene.render(ctx.asContext())).not.toThrow();
   });
 
@@ -355,7 +351,8 @@ describe('GameScene：回合生命周期与交互契约', () => {
     expect(scene.phase).toBe('auto-pending');
     expect(scene.actionBar.visible).toBe(false);
     expect(scene.actionBar.getButtons()).toEqual([]);
-    expect(scene.characters.bannerSubText).toBe('甲 · 木阳\n吸纳');
+    expect(scene.characters.bannerText).toBe('你的回合');
+    expect(scene.characters.bannerSubText).toBe('');
 
     // 缓冲期内核心状态未被写入（不抢跑），玩家全程零输入。
     const stateBefore = scene.turnManager.getState();
@@ -384,7 +381,8 @@ describe('GameScene：回合生命周期与交互契约', () => {
     ]);
     expect(scene.phase).toBe('auto-pending');
     expect(scene.actionBar.visible).toBe(false);
-    expect(scene.characters.bannerSubText).toBe('甲 · 木阳\n散气');
+    expect(scene.characters.bannerText).toBe('你的回合');
+    expect(scene.characters.bannerSubText).toBe('');
 
     advance(scene, 0.5);
     expect(scene.turnManager.getState().players.P1.board[WuXing.WOOD].yang).toBe(1);
@@ -417,7 +415,8 @@ describe('GameScene：回合生命周期与交互契约', () => {
     advance(scene, 0.15);
     expect(scene.phase).toBe('ai-thinking');
     expect(scene.actionBar.visible).toBe(false);
-    expect(scene.characters.bannerSubText).toBe('甲 · 木阳\n天道选择法术');
+    expect(scene.characters.bannerText).toBe('天道回合');
+    expect(scene.characters.bannerSubText).toBe('');
 
     const stateBefore = scene.turnManager.getState();
     advance(scene, 0.15);
@@ -443,9 +442,9 @@ describe('GameScene：回合生命周期与交互契约', () => {
     scene.start();
     advance(scene, 0.15);
     expect(scene.actionBar.getButtons().map((button) => button.label)).toEqual([
-      '【破】',
-      '【强化】',
-      '【强破】',
+      '破 · 攻土',
+      '强化 · 木→火',
+      '强破 · 攻土',
     ]);
 
     const atk = scene.actionBar.getButtons()[0];
@@ -455,7 +454,7 @@ describe('GameScene：回合生命周期与交互契约', () => {
     expect(scene.board.getSlot('P2', WuXing.EARTH, Polarity.YIN).level).toBe(0);
     expect(scene.board.getSlot('P1', WuXing.WOOD, Polarity.YIN).level).toBe(1);
 
-    advance(scene, 0.35);
+    advance(scene, 0.5);
     // 落点后投影结算结果：P2 土阴侧 0 -> -1，且行动权已交给天道。
     expect(scene.board.getSlot('P2', WuXing.EARTH, Polarity.YIN).level).toBe(-1);
     expect(scene.characters.currentPlayer).toBe('P2');
@@ -478,14 +477,14 @@ describe('GameScene：回合生命周期与交互契约', () => {
     scene.start();
     advance(scene, 0.15);
 
-    const burstAtk = scene.actionBar.getButtons().find((button) => button.label === '【强破】');
+    const burstAtk = scene.actionBar.getButtons().find((button) => button.label === '强破 · 攻土');
     expect(burstAtk).toBeDefined();
     tapButton(input, burstAtk as Button);
     expect(scene.turnManager.isExtraTurnActive()).toBe(true);
     expect(scene.characters.isExtraTurn).toBe(true);
 
     // 跑完飞行与连动回合的降临。
-    advance(scene, 0.35);
+    advance(scene, 0.5);
     expect(scene.turnManager.isExtraTurnActive()).toBe(true);
     expect(scene.characters.currentPlayer).toBe('P1');
     expect(scene.characters.bannerText).toBe('你的连动回合');
@@ -497,7 +496,8 @@ describe('GameScene：回合生命周期与交互契约', () => {
     advanceUntil(scene, () => scene.phase === 'auto-pending');
     expect(scene.phase).toBe('auto-pending');
     expect(scene.actionBar.visible).toBe(false);
-    expect(scene.characters.bannerSubText).toContain('破');
+    expect(scene.characters.bannerText).toBe('你的连动回合');
+    expect(scene.characters.bannerSubText).toBe('');
 
     advance(scene, 0.6);
     expect(scene.turnManager.isExtraTurnActive()).toBe(false);
@@ -508,7 +508,7 @@ describe('GameScene：回合生命周期与交互契约', () => {
  * 法盘双环的场景级契约（ADR 0015）：同一时刻两块盘都在投影，攻击飞向外环、养己飞向内环。
  */
 describe('GameScene：法盘双环投影', () => {
-  /** 某个主印到盘心的距离：内环应等于 innerRadius、外环应等于 outerRadius。 */
+  /** 某个主印到所属阵心的 2.5D 椭圆归一化半径：己方阵应等于 innerRadius、对方阵应等于 outerRadius。 */
   function sealDistance(scene: GameScene, player: 'P1' | 'P2', element: WuXing): number {
     const seal = scene.board.elements.find(
       (entry) => entry.player === player && entry.element === element,
@@ -516,7 +516,8 @@ describe('GameScene：法盘双环投影', () => {
     if (seal === undefined) {
       throw new Error(`法盘上找不到 ${player} 的 ${element} 主印。`);
     }
-    return Math.hypot(seal.x - scene.board.layout.centerX, seal.y - scene.board.layout.centerY);
+    const center = scene.board.getFormationCenter(player);
+    return Math.hypot(seal.x - center.x, (seal.y - center.y) / scene.board.layout.ellipseYScale);
   }
 
   it('同一时刻两块盘都在投影：内环是己方、外环是对方，等级互不串台', () => {
@@ -558,9 +559,9 @@ describe('GameScene：法盘双环投影', () => {
     scene.start();
     advance(scene, 0.15);
     expect(scene.actionBar.getButtons().map((button) => button.label)).toEqual([
-      '【破】',
-      '【强化】',
-      '【强破】',
+      '破 · 攻土',
+      '强化 · 木→火',
+      '强破 · 攻土',
     ]);
 
     tapButton(input, scene.actionBar.getButtons()[0]);
@@ -569,15 +570,25 @@ describe('GameScene：法盘双环投影', () => {
     expect(scene.board.getSlot('P1', WuXing.WOOD, Polarity.YIN).level).toBe(1);
 
     advanceUntil(scene, () => scene.runeFlight.phase === 'impact');
-    const target = scene.board.getSlot('P2', WuXing.EARTH, Polarity.YIN);
-    expect(scene.runeFlight.position.x).toBeCloseTo(target.x, 5);
-    expect(scene.runeFlight.position.y).toBeCloseTo(target.y, 5);
-    // 落点在对方环上：到盘心的距离大于己方环半径。
-    const distance = Math.hypot(
-      scene.runeFlight.position.x - scene.board.layout.centerX,
-      scene.runeFlight.position.y - scene.board.layout.centerY,
+    // 0 -> -1 致道损：冲击波穿过虚空节点直接贯入对方角色胸口/本体，触发 hurt 受击硬直。
+    const chest = scene.characters.getChestPosition('P2');
+    expect(scene.runeFlight.position.x).toBeCloseTo(chest.x, 5);
+    expect(scene.runeFlight.position.y).toBeCloseTo(chest.y, 5);
+    expect(scene.characters.getExpression('P2')).toBe('hurt');
+    // 落点在右上对方（P2）阵心胸口处，更接近 P2 阵心而非 P1 阵心。
+    const p2Center = scene.board.getFormationCenter('P2');
+    const p1Center = scene.board.getFormationCenter('P1');
+    const p2Distance = Math.hypot(
+      scene.runeFlight.position.x - p2Center.x,
+      scene.runeFlight.position.y - p2Center.y,
     );
-    expect(distance).toBeGreaterThan(scene.board.layout.innerRadius);
+    const p1Distance = Math.hypot(
+      scene.runeFlight.position.x - p1Center.x,
+      scene.runeFlight.position.y - p1Center.y,
+    );
+    expect(p2Distance).toBeLessThan(p1Distance);
+    expect(p2Center.x).toBeGreaterThan(p1Center.x);
+    expect(p2Center.y).toBeLessThan(p1Center.y);
   });
 
   it('养己动作（化）飞向己方环', () => {
@@ -594,9 +605,9 @@ describe('GameScene：法盘双环投影', () => {
     scene.start();
     advance(scene, 0.15);
     expect(scene.actionBar.getButtons().map((button) => button.label)).toEqual([
-      '【化】',
-      '【强化】',
-      '【强破】',
+      '化 · 木→火',
+      '强化 · 木→火',
+      '强破 · 攻土',
     ]);
 
     tapButton(input, scene.actionBar.getButtons()[0]);
@@ -605,12 +616,64 @@ describe('GameScene：法盘双环投影', () => {
     const target = scene.board.getSlot('P1', WuXing.FIRE, Polarity.YIN);
     expect(scene.runeFlight.position.x).toBeCloseTo(target.x, 5);
     expect(scene.runeFlight.position.y).toBeCloseTo(target.y, 5);
-    // 落点在己方环一侧：到盘心的距离小于外环半径。
-    const distance = Math.hypot(
-      scene.runeFlight.position.x - scene.board.layout.centerX,
-      scene.runeFlight.position.y - scene.board.layout.centerY,
+    // 落点在左下己方（P1）2.5D 椭圆阵目标槽位上。
+    const p1Center = scene.board.getFormationCenter('P1');
+    const p1Distance = Math.hypot(
+      scene.runeFlight.position.x - p1Center.x,
+      (scene.runeFlight.position.y - p1Center.y) / scene.board.layout.ellipseYScale,
     );
-    expect(distance).toBeLessThan(scene.board.layout.outerRadius);
+    expect(Math.abs(p1Distance - scene.board.layout.innerRadius)).toBeLessThan(
+      scene.board.layout.sealSize,
+    );
+  });
+
+  it('渲染按「后半圈能量球 → 阵心角色立绘 → 前半圈能量球」2.5D 穿插，破击命中触发受击白闪与轻微震屏', () => {
+    const scene = new GameScene({
+      ...FAST_TIMING,
+      initialState: gameStateWith({
+        P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
+        P2: { [WuXing.EARTH]: { yang: 1 } },
+      }),
+      prng: scriptedPrng([0]),
+    });
+    const input = new InputManager(scene);
+    scene.start();
+
+    const order: string[] = [];
+    const backSpy = vi.spyOn(scene.board, 'renderBackHalf').mockImplementation(() => {
+      order.push('back');
+    });
+    const charSpy = vi.spyOn(scene.characters, 'renderCharacters').mockImplementation(() => {
+      order.push('characters');
+    });
+    const frontSpy = vi.spyOn(scene.board, 'renderFrontHalf').mockImplementation(() => {
+      order.push('front');
+    });
+
+    const ctx = new RecordingContext();
+    scene.render(ctx.asContext());
+    expect(order).toEqual(['back', 'characters', 'front']);
+    backSpy.mockRestore();
+    charSpy.mockRestore();
+    frontSpy.mockRestore();
+
+    advanceUntil(scene, () => scene.phase === 'awaiting-player');
+    const atkButton = scene.actionBar.getButtons().find((button) => button.label === '破 · 攻土')!;
+    const palmP1 = scene.characters.getPalmPosition('P1');
+    tapButton(input, atkButton);
+
+    // 施法从己方掌心起飞，而非屏幕几何中心。
+    expect(scene.runeFlight.position.x).toBeCloseTo(palmP1.x, 5);
+    expect(scene.runeFlight.position.y).toBeCloseTo(palmP1.y, 5);
+
+    advanceUntil(scene, () => scene.runeFlight.phase === 'impact');
+    expect(scene.characters.getHurtFlash('P2')).toBeGreaterThan(0);
+
+    // 推进极短一帧后，震屏偏移非零且场景容器自身坐标保持 (0, 0)。
+    advance(scene, 0.02);
+    expect(Math.hypot(scene.shakeOffset.x, scene.shakeOffset.y)).toBeGreaterThan(0);
+    expect(scene.x).toBe(0);
+    expect(scene.y).toBe(0);
   });
 });
 
@@ -907,7 +970,7 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
     advance(scene, 0.15);
     expect(scene.phase).toBe('awaiting-player');
 
-    pressButton(input, findButton(scene, '【破】'));
+    pressButton(input, findButton(scene, '破 · 攻土'));
     const preview = scene.board.preview;
     expect(preview).not.toBeNull();
     expect(preview!.path).toEqual({ kind: 'attack', from: WuXing.WOOD });
@@ -917,6 +980,12 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
       yin: -1,
       yang: 0,
     });
+    expect(preview!.targetBadge).toEqual({
+      player: 'P2',
+      element: WuXing.EARTH,
+      delta: -1,
+    });
+    expect(preview!.sourceConsume).toBeNull();
     // 只强调被按住那一下的路径：相生线静默。
     expect(activeLines(scene)).toEqual(['attack:WOOD->EARTH']);
 
@@ -945,7 +1014,7 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
     scene.start();
     advance(scene, 0.15);
 
-    const preview = pressThenSettle(scene, input, '【破】');
+    const preview = pressThenSettle(scene, input, '破 · 攻土');
     expect(preview.path).toEqual({ kind: 'attack', from: WuXing.WOOD });
     const settled = scene.turnManager.getState().players.P2.board[WuXing.EARTH];
     expect(settled).toEqual({ yin: preview.ghost!.yin, yang: preview.ghost!.yang });
@@ -962,10 +1031,11 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
     scene.start();
     advance(scene, 0.15);
 
-    const preview = pressThenSettle(scene, input, '【化】');
+    const preview = pressThenSettle(scene, input, '化 · 木→火');
     expect(preview.path).toEqual({ kind: 'generation', from: WuXing.WOOD });
     expect(preview.ghost?.player).toBe('P1');
     expect(preview.ghost?.element).toBe(WuXing.FIRE);
+    expect(preview.targetBadge).toEqual({ player: 'P1', element: WuXing.FIRE, delta: 1 });
     const settled = scene.turnManager.getState().players.P1.board[WuXing.FIRE];
     expect(settled).toEqual({ yin: preview.ghost!.yin, yang: preview.ghost!.yang });
   });
@@ -981,12 +1051,12 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
     scene.start();
     advance(scene, 0.15);
     expect(scene.actionBar.getButtons().map((button) => button.label)).toEqual([
-      '【调息】',
-      '【化】',
+      '调息 · 转阳',
+      '化 · 木→火',
     ]);
 
     // 调息不跳节点，没有连线：用换侧箭表达「阴 → 阳」。
-    pressButton(input, findButton(scene, '【调息】'));
+    pressButton(input, findButton(scene, '调息 · 转阳'));
     expect(scene.board.preview?.path).toBeNull();
     expect(scene.board.preview?.convert).toEqual({
       player: 'P1',
@@ -1003,7 +1073,7 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
     input.handleTouchEnd(-1, -1);
 
     // 真的调息一次，木从 (1,0) 变 (1,1)，与幽灵态一致。
-    pressThenSettle(scene, input, '【调息】');
+    pressThenSettle(scene, input, '调息 · 转阳');
     const settled = scene.turnManager.getState().players.P1.board[WuXing.WOOD];
     expect(settled).toEqual({ yin: 1, yang: 1 });
   });
@@ -1021,9 +1091,16 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
     scene.start();
     advance(scene, 0.15);
 
-    const preview = pressThenSettle(scene, input, '【强化】');
+    const preview = pressThenSettle(scene, input, '强化 · 木→火');
     expect(preview.ghost?.player).toBe('P1');
     expect(preview.ghost?.element).toBe(WuXing.FIRE);
+    expect(preview.sourceConsume).toEqual({
+      player: 'P1',
+      element: WuXing.WOOD,
+      polarity: Polarity.YIN,
+      delta: -1,
+    });
+    expect(preview.targetBadge).toEqual({ player: 'P1', element: WuXing.FIRE, delta: 2 });
     // 火 (0,0) 连抬两级落在阴侧，不是一次 +1 的 (1,0)。
     expect(preview.ghost).toEqual({ player: 'P1', element: WuXing.FIRE, yin: 2, yang: 0 });
     const settled = scene.turnManager.getState().players.P1.board[WuXing.FIRE];
@@ -1043,8 +1120,15 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
     scene.start();
     advance(scene, 0.15);
 
-    const preview = pressThenSettle(scene, input, '【强破】');
+    const preview = pressThenSettle(scene, input, '强破 · 攻土');
     expect(preview.path).toEqual({ kind: 'attack', from: WuXing.WOOD });
+    expect(preview.sourceConsume).toEqual({
+      player: 'P1',
+      element: WuXing.WOOD,
+      polarity: Polarity.YANG,
+      delta: -1,
+    });
+    expect(preview.targetBadge).toEqual({ player: 'P2', element: WuXing.EARTH, delta: -2 });
     expect(preview.ghost).toEqual({ player: 'P2', element: WuXing.EARTH, yin: -1, yang: -1 });
     const settled = scene.turnManager.getState().players.P2.board[WuXing.EARTH];
     expect(settled).toEqual({ yin: preview.ghost!.yin, yang: preview.ghost!.yang });
@@ -1067,9 +1151,16 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
     scene.start();
     advance(scene, 0.15);
 
-    pressButton(input, findButton(scene, '【强化】'));
+    pressButton(input, findButton(scene, '强化 · 木→火'));
     expect(scene.board.preview?.path).toEqual({ kind: 'generation', from: WuXing.WOOD });
     expect(scene.board.preview?.ghost).toBeNull();
+    expect(scene.board.preview?.sourceConsume).toEqual({
+      player: 'P1',
+      element: WuXing.WOOD,
+      polarity: Polarity.YIN,
+      delta: -1,
+    });
+    expect(scene.board.preview?.targetBadge).toBeNull();
   });
 
   it('强破打双侧已道损的目标：有路径但无幽灵态（核心层见底即止）', () => {
@@ -1086,16 +1177,17 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
     advance(scene, 0.15);
     // 破被封死，只剩【强化】【强破】。
     expect(scene.actionBar.getButtons().map((button) => button.label)).toEqual([
-      '【强化】',
-      '【强破】',
+      '强化 · 木→火',
+      '强破 · 攻土',
     ]);
 
-    pressButton(input, findButton(scene, '【强破】'));
+    pressButton(input, findButton(scene, '强破 · 攻土'));
     expect(scene.board.preview?.path).toEqual({ kind: 'attack', from: WuXing.WOOD });
     expect(scene.board.preview?.ghost).toBeNull();
+    expect(scene.board.preview?.targetBadge).toBeNull();
 
     // 取消后回到决策期。
-    cancelPress(input, findButton(scene, '【强破】'));
+    cancelPress(input, findButton(scene, '强破 · 攻土'));
     expect(scene.board.preview).toBeNull();
     expect(scene.phase).toBe('awaiting-player');
   });
@@ -1344,8 +1436,11 @@ describe('GameScene：归一庆祝由 node:stateChanged 触发', () => {
       yang: 1,
     });
     expect(scene.characters.getExpression('P1')).not.toBe('celebrate');
+    expect(scene.board.getGuiYiCelebration('P1', WuXing.WOOD)).toBe(0);
     advanceUntil(scene, () => scene.runeFlight.phase === 'impact');
-    expect(scene.characters.getExpression('P1')).toBe('celebrate');
+    expect(scene.characters.getExpression('P1')).toBe('cast');
+    expect(scene.board.getGuiYiCelebration('P1', WuXing.WOOD)).toBeGreaterThan(0);
+    expect(scene.board.getGuiYiCelebration('P2', WuXing.WOOD)).toBe(0);
     expect(scene.characters.getExpression('P2')).toBe('idle');
   });
 
@@ -1363,8 +1458,11 @@ describe('GameScene：归一庆祝由 node:stateChanged 触发', () => {
     advanceUntil(scene, () => scene.turnManager.getState().players.P2.board[WuXing.WOOD].yang >= 1);
 
     expect(scene.characters.getExpression('P2')).not.toBe('celebrate');
+    expect(scene.board.getGuiYiCelebration('P2', WuXing.WOOD)).toBe(0);
     advanceUntil(scene, () => scene.runeFlight.phase === 'impact');
-    expect(scene.characters.getExpression('P2')).toBe('celebrate');
+    expect(scene.characters.getExpression('P2')).toBe('cast');
+    expect(scene.board.getGuiYiCelebration('P2', WuXing.WOOD)).toBeGreaterThan(0);
+    expect(scene.board.getGuiYiCelebration('P1', WuXing.WOOD)).toBe(0);
     expect(scene.characters.getExpression('P1')).toBe('idle');
   });
 
@@ -1406,7 +1504,7 @@ describe('GameScene：归一庆祝由 node:stateChanged 触发', () => {
     advance(scene, 0.15);
 
     const before = scene.turnManager.getState();
-    const burst = scene.actionBar.getButtons().find((button) => button.label === '【强化】');
+    const burst = scene.actionBar.getButtons().find((button) => button.label === '强化 · 木→火');
     expect(burst).toBeDefined();
     tapButton(input, burst as Button);
     advanceUntil(scene, () => scene.turnManager.getState() !== before);
@@ -1433,7 +1531,7 @@ describe('GameScene：归一庆祝由 node:stateChanged 触发', () => {
     scene.start();
     advance(scene, 0.15);
 
-    const atk = scene.actionBar.getButtons().find((button) => button.label === '【破】');
+    const atk = scene.actionBar.getButtons().find((button) => button.label === '破 · 攻土');
     expect(atk).toBeDefined();
     tapButton(input, atk as Button);
     advanceUntil(
@@ -1442,10 +1540,11 @@ describe('GameScene：归一庆祝由 node:stateChanged 触发', () => {
     );
 
     expect(scene.turnManager.getState().players.P2.board[WuXing.EARTH].yin).toBe(0);
-    // 落点前不受击，抵达后只播受击、不播庆祝。
+    // 打五行球破盾（1 -> 0）：在球体处炸裂碎盾，对方角色不触发大硬直 hurt，也不播庆祝。
     expect(scene.characters.getExpression('P2')).toBe('idle');
     advanceUntil(scene, () => scene.runeFlight.phase === 'impact');
-    expect(scene.characters.getExpression('P2')).toBe('hurt');
+    expect(scene.characters.getExpression('P2')).toBe('idle');
+    expect(scene.characters.getExpression('P2')).not.toBe('hurt');
     expect(scene.characters.getExpression('P2')).not.toBe('celebrate');
   });
 });
@@ -1473,10 +1572,11 @@ describe('GameScene：视口自适应', () => {
     }
     const ctx = new RecordingContext();
     scene.render(ctx.asContext());
-    expect(ctx.texts.some((entry) => entry.text === '左阴 · 右阳')).toBe(true);
-    // 图例四档文案与盘面 / 上一招变化条共用同一套正名（ADR 0018），首格标「木示例」。
-    for (const label of ['道损', '虚空', '点亮', '加持', '木示例']) {
-      expect(ctx.texts.some((entry) => entry.text === label)).toBe(true);
+    expect(ctx.texts.some((entry) => /^你 · \d+分$/.test(entry.text))).toBe(true);
+    expect(ctx.texts.some((entry) => /^天道 · \d+分$/.test(entry.text))).toBe(true);
+    expect(ctx.texts.filter((entry) => /^归元 \d\/5$/.test(entry.text))).toHaveLength(2);
+    for (const redundant of ['左阴 · 右阳', '木示例']) {
+      expect(ctx.texts.some((entry) => entry.text === redundant)).toBe(false);
     }
     expect([LEVEL_LABEL[-1], LEVEL_LABEL[0], LEVEL_LABEL[1], LEVEL_LABEL[2]]).toEqual([
       '道损',
@@ -1683,6 +1783,11 @@ describe('GameScene：可读结算与回合交接', () => {
     advanceUntil(scene, () => scene.phase === 'entrance');
     expect(scene.characters.bannerText).toContain('天道');
     expect(scene.lastAction.title).toBe(snapshot);
+    expect(scene.lastAction.isFading).toBe(true);
+    // 进入新天干 ready（ai-thinking）阶段前旧战报彻底淡出清空，绝不跨回合残留
+    advanceUntil(scene, () => scene.phase === 'ai-thinking');
+    expect(scene.lastAction.visible).toBe(false);
+    expect(scene.lastAction.title).toBe('');
     scene.dispose();
   });
 
@@ -1699,7 +1804,7 @@ describe('GameScene：可读结算与回合交接', () => {
     });
     scene.start();
     advanceUntil(scene, () => scene.phase === 'awaiting-player');
-    const burst = scene.actionBar.getButtons().find(({ label }) => label === '【强化】')!;
+    const burst = scene.actionBar.getButtons().find(({ label }) => label === '强化 · 木→火')!;
     tapButton(new InputManager(scene), burst);
     advanceUntil(scene, () => scene.phase === 'result');
     expect(scene.lastAction.note).toBe('目标阴阳未变');
@@ -1713,7 +1818,7 @@ describe('GameScene：可读结算与回合交接', () => {
     scene.dispose();
   });
 
-  it('微信胶囊下的窄屏二行按钮缩放后，棋盘与上一招均在操作区上方', () => {
+  it('微信胶囊下的窄屏二行按钮缩放后，棋盘与上一招均在操作区上方，且上一招紧贴按钮或底边', () => {
     const scene = new GameScene({
       ...FAST_TIMING,
       width: 460,
@@ -1726,10 +1831,11 @@ describe('GameScene：可读结算与回合交接', () => {
     scene.resize(320, 568, 88, 20);
     expect(scene.actionBar.contentHeight).toBeGreaterThan(58);
     const board = scene.board.layout;
-    expect(board.centerY - board.outerRadius - board.sealSize).toBeGreaterThanOrEqual(180);
-    expect(
-      board.centerY + board.outerRadius + board.sealSize * LEGEND_BASELINE_RATIO + 34,
-    ).toBeLessThan(scene.lastAction.y);
+    expect(board.centerY - board.outerRadius - board.sealSize).toBeGreaterThanOrEqual(160);
+    expect(scene.lastAction.y + 32).toBe(scene.actionBar.y - 8);
+    expect(board.p1CenterY + board.innerRadius * board.ellipseYScale + board.sealSize).toBeLessThan(
+      scene.lastAction.y,
+    );
     expect(scene.runeFlight.position.y).toBe(board.centerY);
     scene.dispose();
   });
@@ -1778,6 +1884,261 @@ describe('GameScene：可读结算与回合交接', () => {
       }
       advance(scene, 0.2);
     }
+    scene.dispose();
+  });
+
+  it('CONVERT 达成归一时只播放一次 cast 序列并叠加柔光，不被 celebrate 打断重播', () => {
+    // 乙木（木·阴）已点亮、火阳已点亮 (0,1)：点【化】把火阴 0 -> 1 达成火归一。
+    const scene = new GameScene({
+      width: 390,
+      height: 844,
+      flightDuration: 0.55,
+      impactDuration: 0.35,
+      entranceDuration: 0.02,
+      resultHold: 0.02,
+      celebrateHold: 0.6,
+      initialState: gameStateWith({
+        P1: {
+          [WuXing.WOOD]: { yin: 1, yang: 0 },
+          [WuXing.FIRE]: { yin: 0, yang: 1 },
+        },
+        P2: { [WuXing.EARTH]: { yin: -1, yang: -1 } },
+      }),
+      prng: scriptedPrng([1]),
+    });
+    const input = new InputManager(scene);
+    scene.start();
+    advance(scene, 0.15);
+
+    const convert = scene.actionBar.getButtons().find((b) => b.label === '化 · 木→火');
+    expect(convert).toBeDefined();
+    tapButton(input, convert as Button);
+
+    advanceUntil(scene, () => scene.runeFlight.phase === 'impact');
+    // 命中瞬间仍保持 cast 收手期且在刚归一的火球上触发翠金谐振光环，未切回 celebrate 重头播放
+    expect(scene.characters.getExpression('P1')).toBe('cast');
+    expect(scene.board.getGuiYiCelebration('P1', WuXing.FIRE)).toBeGreaterThan(0);
+
+    // 完整跑完 1.55s 收尾后自然回到 idle，不会再播第二次 1.52s cast
+    advance(scene, 0.25);
+    expect(scene.characters.getExpression('P1')).toBe('idle');
+    scene.dispose();
+  });
+
+  it('BURST_ATK 命中 (1, 0) 致一侧破盾、另一侧 0 -> -1 道损时稳定触发 opponent hurt 与白闪', () => {
+    const scene = new GameScene({
+      ...FAST_TIMING,
+      initialState: gameStateWith({
+        P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
+        P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
+      }),
+      prng: scriptedPrng([0]),
+    });
+    const input = new InputManager(scene);
+    scene.start();
+    advance(scene, 0.15);
+
+    const burstAtk = scene.actionBar.getButtons().find((b) => b.label === '强破 · 攻土');
+    expect(burstAtk).toBeDefined();
+    tapButton(input, burstAtk as Button);
+
+    advanceUntil(scene, () => scene.runeFlight.phase === 'impact');
+    expect(scene.turnManager.getState().players.P2.board[WuXing.EARTH]).toEqual({
+      yin: -1,
+      yang: 0,
+    });
+    expect(scene.characters.getExpression('P2')).toBe('hurt');
+    expect(scene.characters.getHurtFlash('P2')).toBeGreaterThan(0);
+    scene.dispose();
+  });
+
+  it('BURST 动画分段投影：抽阴期源节点阴侧回落，一发命中先升 1 级，二发命中再升 1 级并轻震屏', () => {
+    const scene = new GameScene({
+      width: 390,
+      height: 844,
+      flightDuration: 0.55,
+      impactDuration: 0.35,
+      entranceDuration: 0.02,
+      resultHold: 0.02,
+      initialState: gameStateWith({
+        P1: {
+          [WuXing.WOOD]: { yin: 1, yang: 1 },
+          [WuXing.FIRE]: { yin: 0, yang: 0 },
+        },
+        P2: { [WuXing.EARTH]: { yin: -1, yang: -1 } },
+      }),
+      prng: scriptedPrng([0]),
+    });
+    const input = new InputManager(scene);
+    scene.start();
+    advance(scene, 0.15);
+
+    const burst = scene.actionBar.getButtons().find((b) => b.label === '强化 · 木→火');
+    expect(burst).toBeDefined();
+    tapButton(input, burst as Button);
+
+    const woodYin = () => scene.board.getSlot('P1', WuXing.WOOD, Polarity.YIN).level;
+    const fireYin = () => scene.board.getSlot('P1', WuXing.FIRE, Polarity.YIN).level;
+    const fireYang = () => scene.board.getSlot('P1', WuXing.FIRE, Polarity.YANG).level;
+
+    // 0.22s（抽阴入体阶段）：源节点木阴同步回落 1 -> 0，目标火尚未升级
+    advance(scene, 0.22);
+    expect(woodYin()).toBe(0);
+    expect(fireYin()).toBe(0);
+    expect(fireYang()).toBe(0);
+
+    // 1.12s（第一道相生流光命中后）：火阴先升 1 级（0 -> 1），火阳仍为 0
+    advance(scene, 0.9);
+    expect(fireYin()).toBe(1);
+    expect(fireYang()).toBe(0);
+
+    // 1.45s（第二道流光命中进入 impact）：火阴再升 1 级（1 -> 2）
+    advanceUntil(scene, () => scene.runeFlight.phase === 'impact');
+    expect(fireYin()).toBe(2);
+    expect(fireYang()).toBe(0);
+    scene.dispose();
+  });
+
+  it('悬停与按住按钮时在太极球与顶部状态栏同步标出 -1 消耗与 +2/-2 浮动角标，且按压稳住不闪烁', () => {
+    const scene = new GameScene({
+      ...FAST_TIMING,
+      initialState: gameStateWith({
+        P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+      }),
+      prng: scriptedPrng([0]),
+    });
+    const input = new InputManager(scene);
+    scene.start();
+    advance(scene, 0.15);
+
+    const previewSpy = vi.spyOn(scene.board, 'setPreview');
+    const burst = scene.actionBar.getButtons().find((b) => b.label === '强化 · 木→火')!;
+    const pos = buttonScreenPosition(burst);
+
+    // 悬停进入：触发预览（只触发一次），在火球/木球与顶部状态栏画出 +2 与 -1 消耗角标
+    input.handlePointerMove(pos.x, pos.y);
+    expect(previewSpy).toHaveBeenCalledTimes(1);
+    expect(scene.board.preview?.sourceConsume).toEqual({
+      player: 'P1',
+      element: WuXing.WOOD,
+      polarity: Polarity.YIN,
+      delta: -1,
+    });
+    expect(scene.board.preview?.targetBadge).toEqual({
+      player: 'P1',
+      element: WuXing.FIRE,
+      delta: 2,
+    });
+
+    const hoverCtx = new RecordingContext();
+    scene.render(hoverCtx.asContext());
+    expect(hoverCtx.texts.filter((t) => t.text === '-1 消耗').length).toBeGreaterThanOrEqual(2);
+    expect(hoverCtx.texts.filter((t) => t.text === '+2').length).toBeGreaterThanOrEqual(2);
+
+    // 同一按钮内继续移动鼠标 + pointerdown（0.97× 缩放）不闪烁、不重复重算预览
+    input.handlePointerMove(pos.x + 2, pos.y + 1);
+    input.handleTouchStart(pos.x + 2, pos.y + 1);
+    expect(burst.scaleX).toBe(0.97);
+    expect(burst.scaleY).toBe(0.97);
+    expect(previewSpy).toHaveBeenCalledTimes(1);
+
+    // 悬停切换到强破：同步显示 -1 消耗与 -2 角标
+    input.handleTouchEnd(-1, -1);
+    const burstAtk = scene.actionBar.getButtons().find((b) => b.label === '强破 · 攻土')!;
+    const atkPos = buttonScreenPosition(burstAtk);
+    input.handlePointerMove(atkPos.x, atkPos.y);
+    const atkCtx = new RecordingContext();
+    scene.render(atkCtx.asContext());
+    expect(atkCtx.texts.filter((t) => t.text === '-1 消耗').length).toBeGreaterThanOrEqual(2);
+    expect(atkCtx.texts.filter((t) => t.text === '-2').length).toBeGreaterThanOrEqual(2);
+
+    // 点击确认触发后：立刻禁止交互、平滑收起面板并清理全部残留按压/悬停态
+    input.handleTouchStart(atkPos.x, atkPos.y);
+    input.handleTouchEnd(atkPos.x, atkPos.y);
+    expect(scene.phase).toBe('flying');
+    expect(scene.actionBar.interactive).toBe(false);
+    expect(scene.actionBar.isDismissing).toBe(true);
+    expect(scene.actionBar.hitTest(atkPos.x, atkPos.y)).toBeNull();
+    expect(burstAtk.scaleX).toBe(1);
+    expect(burstAtk.isPressed).toBe(false);
+    expect(burstAtk.isHovered).toBe(false);
+    expect(scene.board.preview).toBeNull();
+
+    // 约 0.1 秒后面板完全收起隐藏，绝不滞留遮挡角色起手动画
+    advance(scene, 0.12);
+    expect(scene.actionBar.visible).toBe(false);
+    expect(scene.actionBar.isDismissing).toBe(false);
+    scene.dispose();
+  });
+
+  it('底部提示栏：悬停按钮显示清晰预览说明，离开/飞行中保持隐藏，仅在 onImpact 瞬间展示完整战报（无「+2·2处」简写）', () => {
+    const scene = new GameScene({
+      ...FAST_TIMING,
+      initialState: gameStateWith({
+        P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
+        P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
+      }),
+      prng: scriptedPrng([0, 9]),
+    });
+    const input = new InputManager(scene);
+    scene.start();
+    advance(scene, 0.15);
+    expect(scene.phase).toBe('awaiting-player');
+    expect(scene.lastAction.visible).toBe(false);
+
+    // 悬停【强化 · 木→火】：底部栏同步显示「强化：先耗木阴-1，再增己方火阴+2」
+    const burstBtn = scene.actionBar.getButtons().find((b) => b.label === '强化 · 木→火')!;
+    const burstPos = buttonScreenPosition(burstBtn);
+    input.handlePointerMove(burstPos.x, burstPos.y);
+    expect(scene.lastAction.visible).toBe(true);
+    expect(scene.lastAction.isPreview).toBe(true);
+    expect(scene.lastAction.currentText).toBe('强化：先耗木阴-1，再增己方火阴+2');
+
+    // 悬停切换【强破 · 攻土】：底部栏同步更新为「强破：先耗木阳-1，再攻敌土阴-1、阳-1」
+    const burstAtkBtn = scene.actionBar.getButtons().find((b) => b.label === '强破 · 攻土')!;
+    const burstAtkPos = buttonScreenPosition(burstAtkBtn);
+    input.handlePointerMove(burstAtkPos.x, burstAtkPos.y);
+    expect(scene.lastAction.currentText).toBe('强破：先耗木阳-1，再攻敌土阴-1、阳-1');
+
+    // 移出按钮：清空预览
+    input.handlePointerMove(-10, -10);
+    expect(scene.lastAction.visible).toBe(false);
+
+    // 确认点击【强破 · 攻土】：飞行中底部栏保持干净，直到 onImpact 瞬间展示完整战报（无「处」简写）
+    tapButton(input, burstAtkBtn);
+    expect(scene.phase).toBe('flying');
+    expect(scene.lastAction.visible).toBe(false);
+
+    advanceUntil(scene, () => scene.runeFlight.phase === 'impact');
+    expect(scene.lastAction.visible).toBe(true);
+    expect(scene.lastAction.isPreview).toBe(false);
+    expect(scene.lastAction.currentText).toBe('你用甲 · 强破 ｜ 己木阳 -1、敌土阴 -1、敌土阳 -1');
+    expect(scene.lastAction.currentText).not.toContain('处');
+
+    // 进入连动新天干（ready）阶段后，旧战报已淡出清空
+    advanceUntil(scene, () => scene.phase === 'auto-pending');
+    expect(scene.lastAction.visible).toBe(false);
+    scene.dispose();
+  });
+
+  it('底部提示栏：悬停【调息】精准显示「调息：己方水阴 +1」', () => {
+    // 壬水（index 8）已点亮水阳、水阴虚空 -> 候选含【调息 · 转阴】
+    const scene = new GameScene({
+      ...FAST_TIMING,
+      initialState: gameStateWith({ P1: { [WuXing.WATER]: { yin: 0, yang: 1 } } }),
+      prng: scriptedPrng([8]),
+    });
+    const input = new InputManager(scene);
+    scene.start();
+    advance(scene, 0.15);
+    expect(scene.phase).toBe('awaiting-player');
+
+    const convertBtn = scene.actionBar.getButtons().find((b) => b.label === '调息 · 转阴')!;
+    const pos = buttonScreenPosition(convertBtn);
+    input.handlePointerMove(pos.x, pos.y);
+    expect(scene.lastAction.visible).toBe(true);
+    expect(scene.lastAction.currentText).toBe('调息：己方水阴 +1');
     scene.dispose();
   });
 });
