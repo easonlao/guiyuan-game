@@ -26,8 +26,8 @@ MVP 的工程前提：**纯单机、零服务器成本**；首包预算与降级
 #### 🔴 Layer 1: 核心逻辑层 (Core Logic Layer) - **AI 主战场**
 完全独立的纯 TypeScript 环境，不包含任何 DOM、BOM 或外部引擎相关的 API。
 *   `State`: 初始状态构造与盘面谓词（纯函数）；半回合状态机、天干抽取（`utils/prng.ts` 的 `drawTianGan`）与连动规则由 `TurnManager` 承担。
-*   `ActionResolver`: 处理各类动作（吸纳、化、破）的合法性校验及状态变更。
-*   `ScoreCalculator`: 基于动作与状态变动进行双轨制计分。
+*   `ActionResolver`: 处理各类动作（吸纳、化、破）的合法性校验及状态变更；攻击的命中判定与扣血也在这一层结算。
+*   `ScoreCalculator`: 双轨制计分已随 ADR 0019 取消；该模块与 `POINTS_CONFIG` 的退役由规则引擎的改造线程处理，在此之前它仍是仓库里的现存代码。
 *   `TurnManager`: 半回合状态机调度器与连动规则保障。
 *   `Strategy` & `ActionEvaluator`: 基于 `StrategyWeights` 权重的启发式 AI 决策。
 *   **AI 算力与执行保障**：
@@ -69,7 +69,7 @@ MVP 的工程前提：**纯单机、零服务器成本**；首包预算与降级
 无头推演、批量评测与命令行实验入口**不在** Layer 1 内，独立于 `src/` 之外。切分判据是**独立运行时**：`tools/` 跑在 Node.js 上（使用 `node:url` / `node:path`），而小游戏侧（整个 `src/` 树，含 `src/core` / `src/adapters` / `src/minigame`）都会打进 `minigame/game.js`、运行在没有 Node 内建模块的微信小游戏环境里。两者之间只有单向依赖 `tools/` → `src/`；反向由 §4.2 的 depcruise 规则拦截。判据与理由见 ADR 0013。
 *   `HeadlessMatch` / `HeadlessBenchmark`：无头推演与万局自动化基线评测。
 *   `ExperimentRunner` / `DynamicSwitching` / `ActionValueCensus` / `CandidateValidation` / `AtkMarginalReturn`：批量实验与平衡诊断。
-*   `GuardrailBand`：平衡护栏带（归元率 / 先手胜率 / 堆增量的阈值），**取值唯一真源**；为什么只设带不设目标值、为什么把攻击压制得分纳入待护栏清单，见 ADR 0001 与 ADR 0011。
+*   `GuardrailBand`：平衡护栏带（归元率 / 先手胜率 / 堆增量的阈值），**取值唯一真源**；为什么只设带不设目标值，见 ADR 0001；护栏在血量规则下需要重录，见 ADR 0019。
 *   `TerminalBoardViewer`：纯文本控制台 ASCII 棋盘检视器。
 *   `cli.ts`：各实验入口共享的直接执行守卫与错误处理。
 
@@ -164,7 +164,7 @@ MVP 的工程前提：**纯单机、零服务器成本**；首包预算与降级
 
 1.  `minigame/game.js` 已入库，通常可直接进第 2 步；改过 `src/minigame/` 或 `src/core/` 后先执行 `npm run build:minigame` 重建（或 `npm run dev:minigame` 启动监听）。忘了重建会被 `npm run check:artifact` 拦下（理由见 ADR 0014）。
 2.  打开 Windows 微信开发者工具，导入 `minigame/` 目录（WSL 路径形如 `\\wsl.localhost\<发行版>\<仓库路径>\minigame`）。
-3.  **模拟器验收**：切换不同机型验证顶部比分栏避让刘海屏 / 灵动岛；验证底部动作按钮布局与触控命中；验证 P1 操作与 P2（天道）AI 出招的节奏。
+3.  **模拟器验收**：切换不同机型验证顶部血条与归元进度栏避让刘海屏 / 灵动岛；验证底部动作按钮布局与触控命中；验证 P1 操作与 P2（天道）AI 出招的节奏。
 4.  **真机 Profiling**：用微信开发者工具「预览」扫码真机试玩，监控触控延迟、帧率与 GC 表现。
 
 构建管线、模块职责与分层架构见 §2 Layer 3；表现层场景树重构已完成。
