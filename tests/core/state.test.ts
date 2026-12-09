@@ -6,6 +6,7 @@ import {
   isNodeGuiYi,
   isNodeKangJi,
   isBoardGuiYuan,
+  countBoardGuiYi,
   clampNodeLevel,
   measureBoardDiff,
   canTianGanLightUnlightedSide,
@@ -53,6 +54,17 @@ describe('State Management & Boundary Rules', () => {
       [WuXing.WATER]: { yin: 1, yang: 1 },
     } as const;
     expect(isBoardGuiYuan(winningBoard)).toBe(true);
+  });
+
+  it('should count GuiYi nodes: only nodes with both sides >= 1', () => {
+    const board: BoardState = {
+      ...createEmptyBoard(),
+      [WuXing.WOOD]: { yin: 1, yang: 1 },
+      [WuXing.FIRE]: { yin: 2, yang: 1 },
+      [WuXing.EARTH]: { yin: 0, yang: 1 },
+    };
+    expect(countBoardGuiYi(board)).toBe(2);
+    expect(countBoardGuiYi(createEmptyBoard())).toBe(0);
   });
 
   it('should clamp node level between 0 (VOID) and 2 (BLESSED)', () => {
