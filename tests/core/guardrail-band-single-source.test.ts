@@ -5,85 +5,111 @@ import {
   GUARDRAIL_GUIYUAN_MAX,
   GUARDRAIL_P1_WIN_MIN,
   GUARDRAIL_P1_WIN_MAX,
+  GUARDRAIL_AVG_ROUNDS_MIN,
+  GUARDRAIL_AVG_ROUNDS_MAX,
   type GuardrailMetrics,
 } from '../../tools/GuardrailBand.js';
 
 /**
- * 护栏带防再漂移守卫（工单 03）。
+ * 护栏带防再漂移守卫（血量版）。
  *
- * 历史缺陷：护栏带在仓库里曾有两份副本、值不同——live 测试是 [0.89, 0.95] / [0.47, 0.51]，
- * 而 `CandidateValidation` 的 CLI 判据停留在采纳前的 [0.75, 0.95] / [0.45, 0.55]，
- * 于是 `npm run benchmark:candidate-validation` 用旧带判定候选，下界 0.75 拦不住任何回退。
+ * 历史缺陷：护栏带在仓库里曾有两份副本、值不同，CLI 用旧带判定候选，下界拦不住任何回退。
+ * 两个消费者（live 测试与 CLI）现在都调用同一个谓词，这一漂移形态在结构上不可能再出现。
  *
- * 本文件用三层**行为**断言让这种漂移再次发生时会变红（不再 grep 源码文本）：
- *   1. 契约层：带必须包含实测锚点、且把「无进度定价」的回退挡在带外——这是带存在的理由，
- *      与带值本身无关，因此能抓住「静默把界改松」。
+ * 本文件保证**谓词本身有牙齿**（把界改松即红），用三层行为断言：
+ *   1. 契约层：带包含实测锚点，且把两种实测回退挡在带外——这是带存在的理由。
  *   2. 谓词层：`checkGuardrailBand` 对锚点指标零违规。
- *   3. 谓词层：`checkGuardrailBand` 对回退指标报出且只报出「归元率下界」「先手上界」两处违规。
+ *   3. 谓词层：`checkGuardrailBand` 对回退指标报出且只报出对应的那一条违规。
  *
- * 两个消费者（live 测试与 CLI）都调用同一个谓词、不再与任何数字比较，所以「消费者各持一份
- * 副本」这一漂移形态在结构上不可能再出现；上面第 2/3 层则保证谓词本身有牙齿（把界改松即红）。
+ * 数字来源：2026-12-09 实测，500 局启发式 AI 平衡自对弈、`baseSeed` 10000，只改 `hpDamage`。
  */
 
-/** 锚点：500 局平衡自对弈、baseSeed 10000、maxRounds 30（工单 05 重调后实测）。 */
-const ANCHOR_GUIYUAN_RATE = 0.92;
-const ANCHOR_P1_WIN_RATE = 0.492;
-/** 回退：关闭生产「攻击进度定价」后同口径实测（工单 05 重调后复测）。 */
-const NO_PROGRESS_PRICING_GUIYUAN_RATE = 0.758;
-const NO_PROGRESS_PRICING_P1_WIN_RATE = 0.586;
+/** 锚点：`hpDamage` 600（生产值）下实测 归元 54.40% / 先手胜率 47.20% / 平均 15.48 回合。 */
+const ANCHOR_GUIYUAN_RATE = 0.544;
+const ANCHOR_P1_WIN_RATE = 0.472;
+const ANCHOR_AVG_ROUNDS = 15.48;
 
-/** 堆内存增量与本次断言无关，取一个明确在带内的值。 */
+/** 回退 A：`hpDamage` 120，AI 几乎不攻击 -> 归元率 97.6%（越过上界）。 */
+const NO_ATTACK_GUIYUAN_RATE = 0.976;
+/** 回退 B：`hpDamage` 1200，AI 不建设、只打人 -> 归元率 42.6%（越过下界）。 */
+const NO_BUILD_GUIYUAN_RATE = 0.426;
+
+/** 与断言无关的指标取明确在带内的值。 */
+const IN_BAND_P1_WIN_RATE = 0.472;
+const IN_BAND_AVG_ROUNDS = 15.48;
 const IN_BAND_HEAP_MB = 1;
 
 const ANCHOR_METRICS: GuardrailMetrics = {
   guiYuanRate: ANCHOR_GUIYUAN_RATE,
   p1WinRate: ANCHOR_P1_WIN_RATE,
-  heapUsedDeltaMB: IN_BAND_HEAP_MB,
-};
-
-const ROLLBACK_METRICS: GuardrailMetrics = {
-  guiYuanRate: NO_PROGRESS_PRICING_GUIYUAN_RATE,
-  p1WinRate: NO_PROGRESS_PRICING_P1_WIN_RATE,
+  avgRounds: ANCHOR_AVG_ROUNDS,
   heapUsedDeltaMB: IN_BAND_HEAP_MB,
 };
 
 describe('护栏带唯一定义与防漂移守卫', () => {
-  it('带包含实测锚点（92.00% / 49.20%）', () => {
+  it('带包含实测锚点（归元 54.40% / 先手胜率 47.20% / 平均 15.48 回合）', () => {
     expect(ANCHOR_GUIYUAN_RATE).toBeGreaterThanOrEqual(GUARDRAIL_GUIYUAN_MIN);
     expect(ANCHOR_GUIYUAN_RATE).toBeLessThanOrEqual(GUARDRAIL_GUIYUAN_MAX);
     expect(ANCHOR_P1_WIN_RATE).toBeGreaterThanOrEqual(GUARDRAIL_P1_WIN_MIN);
     expect(ANCHOR_P1_WIN_RATE).toBeLessThanOrEqual(GUARDRAIL_P1_WIN_MAX);
+    expect(ANCHOR_AVG_ROUNDS).toBeGreaterThanOrEqual(GUARDRAIL_AVG_ROUNDS_MIN);
+    expect(ANCHOR_AVG_ROUNDS).toBeLessThanOrEqual(GUARDRAIL_AVG_ROUNDS_MAX);
   });
 
-  it('带把「无进度定价」的回退挡在带外（75.80% / 58.60%）', () => {
-    // 归元率下界必须 > 75.80%，否则回退（0.758）重新落进带内，带就拦不住它。
-    expect(NO_PROGRESS_PRICING_GUIYUAN_RATE).toBeLessThan(GUARDRAIL_GUIYUAN_MIN);
-    // 先手胜率上界必须 < 58.60%，否则回退（0.586）重新落进带内。
-    expect(NO_PROGRESS_PRICING_P1_WIN_RATE).toBeGreaterThan(GUARDRAIL_P1_WIN_MAX);
+  it('带把「AI 几乎不攻击」的回退挡在带外（归元率 97.6%）', () => {
+    // 归元率上界必须 < 97.6%，否则回退重新落进带内，带就拦不住它。
+    expect(NO_ATTACK_GUIYUAN_RATE).toBeGreaterThan(GUARDRAIL_GUIYUAN_MAX);
   });
 
-  it('checkGuardrailBand 对锚点指标（92.00% / 49.20%）零违规', () => {
+  it('带把「AI 不建设、只打人」的回退挡在带外（归元率 42.6%）', () => {
+    // 归元率下界必须 > 42.6%，否则回退重新落进带内，带就拦不住它。
+    expect(NO_BUILD_GUIYUAN_RATE).toBeLessThan(GUARDRAIL_GUIYUAN_MIN);
+  });
+
+  it('checkGuardrailBand 对锚点指标零违规', () => {
     expect(checkGuardrailBand(ANCHOR_METRICS)).toEqual([]);
   });
 
-  it('checkGuardrailBand 对回退指标（75.80% / 58.60%）报出归元率下界与先手上界两处违规', () => {
-    const violations = checkGuardrailBand(ROLLBACK_METRICS);
+  it('checkGuardrailBand 对「AI 几乎不攻击」只报归元率上界', () => {
+    const violations = checkGuardrailBand({
+      ...ANCHOR_METRICS,
+      guiYuanRate: NO_ATTACK_GUIYUAN_RATE,
+    });
 
-    // 违规集合精确等于这两条：把任一下界/上界改松，这里都会变红。
-    expect(violations.map((v) => v.bound)).toEqual(['guiYuanRate.min', 'p1WinRate.max']);
+    expect(violations.map((v) => v.bound)).toEqual(['guiYuanRate.max']);
+    expect(violations[0]).toMatchObject({
+      metric: 'guiYuanRate',
+      bound: 'guiYuanRate.max',
+      boundValue: GUARDRAIL_GUIYUAN_MAX,
+      actual: NO_ATTACK_GUIYUAN_RATE,
+    });
+  });
 
-    // 每条违规自述指标、界值与实际值，使失败信息（含 `toEqual([])` 的 diff）能命名越界项。
+  it('checkGuardrailBand 对「AI 不建设、只打人」只报归元率下界', () => {
+    const violations = checkGuardrailBand({
+      ...ANCHOR_METRICS,
+      guiYuanRate: NO_BUILD_GUIYUAN_RATE,
+    });
+
+    expect(violations.map((v) => v.bound)).toEqual(['guiYuanRate.min']);
     expect(violations[0]).toMatchObject({
       metric: 'guiYuanRate',
       bound: 'guiYuanRate.min',
       boundValue: GUARDRAIL_GUIYUAN_MIN,
-      actual: NO_PROGRESS_PRICING_GUIYUAN_RATE,
+      actual: NO_BUILD_GUIYUAN_RATE,
     });
-    expect(violations[1]).toMatchObject({
-      metric: 'p1WinRate',
-      bound: 'p1WinRate.max',
-      boundValue: GUARDRAIL_P1_WIN_MAX,
-      actual: NO_PROGRESS_PRICING_P1_WIN_RATE,
-    });
+  });
+
+  it('先手胜率与平均回合数越界时各自报出对应的界', () => {
+    expect(
+      checkGuardrailBand({ ...ANCHOR_METRICS, p1WinRate: IN_BAND_P1_WIN_RATE - 0.2 }).map(
+        (v) => v.bound,
+      ),
+    ).toEqual(['p1WinRate.min']);
+    expect(
+      checkGuardrailBand({ ...ANCHOR_METRICS, avgRounds: IN_BAND_AVG_ROUNDS + 20 }).map(
+        (v) => v.bound,
+      ),
+    ).toEqual(['avgRounds.max']);
   });
 });
