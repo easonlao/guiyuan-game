@@ -102,7 +102,7 @@ export const DEFAULT_VALIDATION_MATCHES_PER_SEAT = 500;
 
 /**
  * 终局结算方式。当前实现 `scoring`（读计分结算）与 `board-only`（回合上限按盘面进度判负），
- * 与 `RuleMode` 同一联合类型；未来若新增结算机制（如残留道损少者胜），在此扩展即可。
+ * 与 `RuleMode` 同一联合类型；未来若新增结算机制，在此扩展即可。
  */
 export type SettlementMode = RuleMode;
 
@@ -200,7 +200,7 @@ export const WEAKEN_ZERO_POINTS_CONFIG: PointsConfig = {
 
 /**
  * 候选 D：结构化下调（`WEAKEN → 0` + `BREAK_LIGHT → 120/100`）。
- * 血量版下「造成道损」计分项已随道损档位取消，原 `CAUSE_DMG` 的位置由削护体（`BREAK_LIGHT`）顶替，
+ * 血量版下旧 `CAUSE_DMG` 计分项已随节点 −1 档取消，其位置由削护体（`BREAK_LIGHT`）顶替，
  * 候选 D 仍是「相对搜索基线同时调两个攻击旋钮」。
  */
 export const STRUCTURED_REDUCTION_POINTS_CONFIG: PointsConfig = {

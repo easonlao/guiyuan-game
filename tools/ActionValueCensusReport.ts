@@ -25,7 +25,6 @@ function formatBoard(board: BoardState): string {
 }
 
 function formatLevel(level: number): string {
-  if (level === -1) return '道损 -1';
   if (level === 0) return '虚空 0';
   if (level === 1) return '点亮 1';
   return '加持 2';

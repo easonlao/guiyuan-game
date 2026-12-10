@@ -3,7 +3,7 @@
  *
  * 测试基础设施（spec Implementation Decisions #9），不是接缝。
  * 在 `createInitialGameState()` / `createEmptyBoard()` 之上覆盖指定节点阴阳等级，
- * 使「某节点阴侧处于道损、其余初始」这类盘面用一行写出。
+ * 使「某节点阴侧处于点亮、其余初始」这类盘面用一行写出。
  *
  * - `boardWith(overrides)` 构造仅覆盖被测节点的棋盘，其余节点保持虚空 (0,0)。
  * - `gameStateWith(options)` 在 `createInitialGameState()` 之上构造完整 `GameState`。

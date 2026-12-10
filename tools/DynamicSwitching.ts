@@ -13,9 +13,9 @@
  * 切换依据（来自 ticket 08/09 的实测变量）：
  *   - `countActionsToGuiYuan`（ticket 07 口径，ticket 08/09 使用）：己方/对手「还差几次行动到五行归元」。
  *   - `atkTempoGain`（ticket 08 口径）：一次【破】对对手盘面进度的边际收益，逐侧为阶跃函数
- *     `0->-1 = +1`、`1->0 = +1`、`2->1 = 0`、已道损 = 0。
+ *     `1->0 = +1`、`2->1 = 0`；阴侧已空时打中掉血，盘面收益 = 0。
  *   - 规则：默认压制；仅当 (a) 己方距归元 <= 阈值，或 (b) 本回合最佳【破】的盘面收益为 0
- *     （打加持侧或全道损无目标）时，切换到推进。理由见报告 `docs/headless/dynamic-switching-policy.md`。
+ *     （打加持侧或打中掉血）时，切换到推进。理由见报告 `docs/headless/dynamic-switching-policy.md`。
  *
  * 接缝：只使用既有主接缝 `HeadlessMatch.run` / `HeadlessBenchmark.run` 与 ticket 06 的
  * `runHeadToHeadMatrix`；策略是标准 `DecisionStrategy`，不新增第三处接缝，也不新增指标定义。
@@ -78,7 +78,7 @@ export interface SwitchCriterion {
   readonly lead: number;
   /**
    * 本回合最佳合法【破】的盘面边际收益：
-   *   `1` = 命中虚空 0 或点亮 1（+1）；`0` = 只能命中加持 2；`null` = 无合法【破】（阴天干或全道损）。
+   *   `1` = 命中点亮 1（+1）；`0` = 命中虚空 0 或加持 2；`null` = 无合法【破】（阴天干或目标双侧全空）。
    */
   readonly bestAtkTempoGain: number | null;
 }
@@ -94,7 +94,7 @@ export interface SwitchDecision {
  * 本回合最佳合法【破】的盘面边际收益（ticket 08 口径的盘面查表）。
  *
  * - 阳天干：目标为 `OVERCOMING_CYCLE[天干]` 节点上 `getMinusTargetPolarity` 选中的侧。
- *   该侧等级为 0 或 1 时收益 +1；为 2（加持）时收益 0；全部道损时无合法目标（null）。
+ *   该侧等级为 1 时收益 +1；为 0（打中掉血）或 2（加持）时收益 0；目标双侧全空时无合法目标（null）。
  * - 阴天干：无【破】动作，返回 null。
  *
  * 这里只做盘面查表，不模拟动作、不读取分数，与 `Metrics.atkTempoGain` 的口径一致。
