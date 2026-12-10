@@ -4,7 +4,7 @@ import { createInitialGameState } from '../../src/core/logic/State.js';
 import { getAvailableActions } from '../../src/core/logic/ActionCandidates.js';
 import { createPRNG, drawTianGan } from '../../src/core/utils/prng.js';
 import { gameStateWith } from '../../tools/BoardFixture.js';
-import { ActionType, TIAN_GAN_LIST } from '../../src/core/types/domain.js';
+import { ActionType, INITIAL_HP, TIAN_GAN_LIST } from '../../src/core/types/domain.js';
 
 function initialContext(seed: number): SearchContext {
   const prng = createPRNG(seed);
@@ -63,6 +63,16 @@ describe('UCT 连动与多候选', () => {
     expect(decision.candidates.map((candidate) => candidate.action)).toEqual(legal);
     expect(decision.candidates.reduce((sum, candidate) => sum + candidate.visits, 0)).toBe(40);
     expect(decision.candidates.every((candidate) => candidate.visits > 0)).toBe(true);
+    const chanceSamples = decision.candidates.map((candidate) =>
+      candidate.chanceSamples.map((sample) => sample.tianGan?.name ?? '终局'),
+    );
+    expect(chanceSamples.every((samples) => samples.length > 1)).toBe(true);
+    expect(new Set(chanceSamples.flat()).size).toBeGreaterThan(chanceSamples[0].length);
+    for (const candidate of decision.candidates) {
+      expect(candidate.chanceSamples.reduce((sum, sample) => sum + sample.visits, 0)).toBe(
+        candidate.visits,
+      );
+    }
     expect(decision.candidates.map((candidate) => candidate.action.actionType)).toEqual([
       'CONVERT',
       'ATK',
@@ -105,6 +115,18 @@ describe('UCT 双方视角', () => {
 });
 
 describe('UCT 完整对局', () => {
+  it('指定初始血量从 7 起算，省略参数时使用规则默认血量', () => {
+    const custom = runMctsMatch(20261212, 4, { P1: 7, P2: 7 });
+    const lowHp = runMctsMatch(20261212, 4, { P1: 1, P2: 1 });
+    const fallback = runMctsMatch(20261212, 4);
+
+    expect(custom.initialHp).toEqual({ P1: 7, P2: 7 });
+    expect(custom.finalState.players.P1.hp).toBeLessThanOrEqual(7);
+    expect(custom.finalState.players.P2.hp).toBeLessThanOrEqual(7);
+    expect(lowHp.finalState.endReason).toBe('HP_ZERO');
+    expect(fallback.initialHp).toEqual(INITIAL_HP);
+  });
+
   it('同一 seed 可复现终局与决策序列，并记录每次决策耗时', () => {
     const first = runMctsMatch(20261211, 8);
     const second = runMctsMatch(20261211, 8);
