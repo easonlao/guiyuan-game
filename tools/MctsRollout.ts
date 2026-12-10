@@ -256,7 +256,11 @@ export interface MctsMatchResult {
   readonly decisions: readonly MctsDecisionRecord[];
 }
 
-export function runMctsMatch(seed: number, simulations = 200, initialHp?: InitialHp): MctsMatchResult {
+export function runMctsMatch(
+  seed: number,
+  simulations = 200,
+  initialHp?: InitialHp,
+): MctsMatchResult {
   const hp: InitialHp = initialHp ?? { P1: INITIAL_HP.P1, P2: INITIAL_HP.P2 };
   const prng = createPRNG(seed);
   const initial = createInitialGameState();
