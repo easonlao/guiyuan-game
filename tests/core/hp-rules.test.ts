@@ -98,6 +98,22 @@ describe('强破两下独立结算', () => {
     expect(result.nextState.players.P2.hp).toBe(5);
   });
 
+  it('致命强破：两击累计 2 伤钳制到 0 血，判血量获胜并撤销连动', () => {
+    const dying = gameStateWith({
+      P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
+      P2: { [TARGET]: { yin: 0, yang: 1 } },
+      hp: { P1: 6, P2: 1 },
+    });
+    const result = resolver.resolve(dying, burstAtk());
+    expect(result.damageDealt).toBe(2);
+    expect(result.nextState.players.P2.hp).toBe(0);
+    expect(result.nextState.isGameOver).toBe(true);
+    expect(result.nextState.endReason).toBe('HP_ZERO');
+    expect(result.nextState.winner).toBe('P1');
+    expect(result.extraTurn).toBe(false);
+    expect(result.nextState.currentPlayer).toBe('P1');
+  });
+
   it('代价仍是本节点阳侧 -1，并获得连动', () => {
     const result = resolver.resolve(burstState({ yin: 1, yang: 1 }), burstAtk());
     expect(result.nextState.players.P1.board[WuXing.WOOD]).toEqual({ yin: 1, yang: 0 });
