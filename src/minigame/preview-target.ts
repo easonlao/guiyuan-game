@@ -62,8 +62,8 @@ export function resolvePreviewOutcome(action: ActionPayload, state: GameState): 
  * 解析一个候选动作的幽灵态：先按票 03 的口径取目标节点，再真跑解析器读它结算后的等级。
  *
  * 返回 `null` 表示这一下没有可预览的净变化，不画幽灵态：`PASS` 原地消散；
- * 强破打在双侧均已道损的目标上核心层「见底即止」；以及目标节点两侧结算前后完全相同
- * （例如强化打在相生目标 (2, 2) 上时，两次 ±1 互相抵消）。
+ * 目标节点两侧结算前后完全相同（例如强化打在相生目标 (2, 2) 上时，两次 ±1
+ * 互相抵消，或强破只扣血不改盘面）。
  */
 export function resolvePreviewGhost(action: ActionPayload, state: GameState): PreviewGhost | null {
   return resolvePreviewOutcome(action, state).ghost;

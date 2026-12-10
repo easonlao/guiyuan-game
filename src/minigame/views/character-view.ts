@@ -281,7 +281,7 @@ export class CharacterView extends Container {
     };
   }
 
-  /** 获取角色胸口/道核中心坐标：致道损（0→-1）贯体冲击波与受击反馈落点。 */
+  /** 获取角色胸口/道核中心坐标：掉血贯体冲击波与受击反馈落点。 */
   public getChestPosition(player: PlayerId): { x: number; y: number } {
     const frame = this.getCharacterFrame(player);
     if (player === 'P2') {

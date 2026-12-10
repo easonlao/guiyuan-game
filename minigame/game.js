@@ -4907,7 +4907,7 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
         y: frame.y + frame.height * 0.325 - 2
       };
     }
-    /** 获取角色胸口/道核中心坐标：致道损（0→-1）贯体冲击波与受击反馈落点。 */
+    /** 获取角色胸口/道核中心坐标：掉血贯体冲击波与受击反馈落点。 */
     getChestPosition(player) {
       const frame = this.getCharacterFrame(player);
       if (player === "P2") {
