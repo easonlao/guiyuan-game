@@ -6,11 +6,7 @@ import {
   DEFAULT_STRATEGY_VARIANTS,
   type StrategyVariant,
 } from '../../tools/ExperimentRunner.js';
-import {
-  BALANCED_WEIGHTS,
-  PURE_RUSH_WEIGHTS,
-  PURE_SUPPRESS_WEIGHTS,
-} from '../../src/core/ai/Strategy.js';
+import { PURE_RUSH_WEIGHTS, PURE_SUPPRESS_WEIGHTS } from '../../src/core/ai/Strategy.js';
 import {
   DEFAULT_VALIDATION_MATCHES_PER_SEAT,
   PRODUCTION_CANDIDATE,
@@ -69,12 +65,12 @@ const ATTACK_ZERO_CANDIDATE: CandidateSpec = {
 };
 
 /**
- * 血量版的标准 1 负例：让「纯血量压制」只选攻击，构造极端策略族。
- * 固定样本下「平衡」对其余两者均显著占优，因此标准 1 的 verdict 必须是 fail；
+ * 血量版的标准 1 负例：让「纯血量压制」只选攻击，对手是两个不建设变体。
+ * 固定样本下「纯血量压制」对其余两者均显著占优，因此标准 1 的 verdict 必须是 fail；
+ * 两个不建设变体有意使用同一权重，只负责提供两个可判定的对手，不代表生产策略族。
  * 生产点数配置与平衡自对弈护栏不变，避免把这个负例误做成标准 3 的失败样本。
  */
 const DOMINANCE_STRATEGIES: readonly StrategyVariant[] = [
-  { name: '平衡', weights: BALANCED_WEIGHTS },
   {
     name: '纯血量压制',
     weights: {
@@ -91,6 +87,7 @@ const DOMINANCE_STRATEGIES: readonly StrategyVariant[] = [
     },
   },
   { name: '纯推进', weights: PURE_RUSH_WEIGHTS },
+  { name: '纯推进对照', weights: PURE_RUSH_WEIGHTS },
 ];
 
 /**
@@ -181,7 +178,7 @@ describe('Ticket 05 - 候选验证命令：四条标准一次跑完', () => {
   it('标准 1 独立失败（极端策略族重新造出占优），不影响标准 2/3/4 的输出', () => {
     expect(dominance.noStrictDominance.passed).toBe(false);
     expect(dominance.noStrictDominance.verdict).toBe('fail');
-    expect(dominance.noStrictDominance.strictDominators).toContain('平衡');
+    expect(dominance.noStrictDominance.strictDominators).toContain('纯血量压制');
     expect(dominance.everyActionHasValue.passed).toBe(true);
     // 标准 1 使用极端策略族；标准 3 仍按生产配置的平衡自对弈，必须独立通过。
     expect(dominance.guardrails.passed).toBe(true);
@@ -199,7 +196,7 @@ describe('Ticket 05 - 候选验证命令：四条标准一次跑完', () => {
     expect(dominated.dynamicBeatsStatics.evidence.length).toBe(DEFAULT_STRATEGY_VARIANTS.length);
   });
 
-  it('标准 3 独立失败：攻击净收益归零把归元率推到极端（≥ 95%），其余标准照常输出', () => {
+  it('标准 3 独立失败：攻击净收益归零把归元率推到极端，其余标准照常输出', () => {
     expect(attackZero.guardrails.passed).toBe(false);
     expect(attackZero.guardrails.guiYuanRate).toBeGreaterThan(GUARDRAIL_GUIYUAN_MAX);
     expect(attackZero.guardrails.checks.find((check) => check.key === 'guiYuanRate')?.passed).toBe(

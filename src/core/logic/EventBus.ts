@@ -26,7 +26,7 @@ export interface GameEvents {
     player: PlayerId;
     actionType: ActionType;
     scoreDelta: number;
-    /** 本次动作实际打掉对手的血量（被挡下 / 落空为 0）。 */
+    /** 本次动作实际打掉对手的血量（被阴侧挡下为 0）。 */
     damageDealt: number;
     extraTurn: boolean;
   };

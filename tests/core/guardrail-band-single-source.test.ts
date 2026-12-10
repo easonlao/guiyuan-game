@@ -21,13 +21,14 @@ import {
  *   2. 谓词层：`checkGuardrailBand` 对锚点指标零违规。
  *   3. 谓词层：`checkGuardrailBand` 对回退指标报出且只报出对应的那一条违规。
  *
- * 数字来源：2026-12-09 实测，500 局启发式 AI 平衡自对弈、`baseSeed` 10000，只改 `hpDamage`。
+ * 数字来源：2026-12-10 实测，500 局启发式 AI 平衡自对弈、`baseSeed` 10000；
+ * 命中修复后配套调整 `hpDamage` 与连动估值。
  */
 
-/** 锚点：`hpDamage` 600（生产值）下实测 归元 54.40% / 先手胜率 47.20% / 平均 15.48 回合。 */
-const ANCHOR_GUIYUAN_RATE = 0.544;
-const ANCHOR_P1_WIN_RATE = 0.472;
-const ANCHOR_AVG_ROUNDS = 15.48;
+/** 锚点：`hpDamage` 380（生产值）下实测 归元 50.60% / 先手胜率 45.60% / 平均 14.80 回合。 */
+const ANCHOR_GUIYUAN_RATE = 0.506;
+const ANCHOR_P1_WIN_RATE = 0.456;
+const ANCHOR_AVG_ROUNDS = 14.8;
 
 /** 回退 A：`hpDamage` 120，AI 几乎不攻击 -> 归元率 97.6%（越过上界）。 */
 const NO_ATTACK_GUIYUAN_RATE = 0.976;
@@ -35,8 +36,8 @@ const NO_ATTACK_GUIYUAN_RATE = 0.976;
 const NO_BUILD_GUIYUAN_RATE = 0.426;
 
 /** 与断言无关的指标取明确在带内的值。 */
-const IN_BAND_P1_WIN_RATE = 0.472;
-const IN_BAND_AVG_ROUNDS = 15.48;
+const IN_BAND_P1_WIN_RATE = 0.456;
+const IN_BAND_AVG_ROUNDS = 14.8;
 const IN_BAND_HEAP_MB = 1;
 
 const ANCHOR_METRICS: GuardrailMetrics = {
@@ -47,7 +48,7 @@ const ANCHOR_METRICS: GuardrailMetrics = {
 };
 
 describe('护栏带唯一定义与防漂移守卫', () => {
-  it('带包含实测锚点（归元 54.40% / 先手胜率 47.20% / 平均 15.48 回合）', () => {
+  it('带包含实测锚点（归元 50.60% / 先手胜率 45.60% / 平均 14.80 回合）', () => {
     expect(ANCHOR_GUIYUAN_RATE).toBeGreaterThanOrEqual(GUARDRAIL_GUIYUAN_MIN);
     expect(ANCHOR_GUIYUAN_RATE).toBeLessThanOrEqual(GUARDRAIL_GUIYUAN_MAX);
     expect(ANCHOR_P1_WIN_RATE).toBeGreaterThanOrEqual(GUARDRAIL_P1_WIN_MIN);

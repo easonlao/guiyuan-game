@@ -530,15 +530,15 @@ describe('注入同时覆盖游戏内回合管理与无头推演两个入口', (
             ...base.players.P2,
             board: {
               ...base.players.P2.board,
-              [WuXing.WOOD]: { yin: 1, yang: 1 },
-              [WuXing.FIRE]: { yin: 1, yang: 2 },
+              [WuXing.WOOD]: { yin: 2, yang: 1 },
+              [WuXing.FIRE]: { yin: 0, yang: 1 },
             },
           },
           P1: {
             ...base.players.P1,
             board: {
               ...base.players.P1.board,
-              [WuXing.EARTH]: { yin: 1, yang: 0 },
+              [WuXing.WATER]: { yin: 0, yang: 0 },
             },
           },
         },
@@ -562,8 +562,17 @@ describe('注入同时覆盖游戏内回合管理与无头推演两个入口', (
       return scene.turnManager.getState();
     };
 
-    expect(driveAiOnce().players.P2.board[WuXing.WOOD].yin).toBe(0);
-    expect(driveAiOnce({ isBoardOnly: true }).players.P2.board[WuXing.WOOD].yin).toBe(1);
+    // 同一甲木受控盘面：计分轴开启时选【强化】，关闭时选【强破】。
+    expect(driveAiOnce().players.P2.board[WuXing.WOOD]).toEqual({ yin: 1, yang: 1 });
+    expect(driveAiOnce().players.P2.board[WuXing.FIRE]).toEqual({ yin: 2, yang: 1 });
+    expect(driveAiOnce({ isBoardOnly: true }).players.P2.board[WuXing.WOOD]).toEqual({
+      yin: 2,
+      yang: 0,
+    });
+    expect(driveAiOnce({ isBoardOnly: true }).players.P2.board[WuXing.FIRE]).toEqual({
+      yin: 0,
+      yang: 1,
+    });
   });
 });
 

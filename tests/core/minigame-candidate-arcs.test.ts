@@ -117,7 +117,7 @@ describe('resolveCandidateTarget: 候选 → 弧的落点（票 03）', () => {
       ),
     ).toEqual({ player: 'P2', element: WuXing.EARTH, polarity: Polarity.YIN });
 
-    // 阴侧已空时强破落到阳侧；两侧都空则无落点（核心层两下都落空）。
+    // 阴侧已空时强破落到阳侧；两侧都空时没有会变盘面的槽位（命中只看阴侧：直接扣血）。
     const damaged = boardWith({ [WuXing.EARTH]: { yin: 0, yang: 1 } });
     const bothDamaged = boardWith({ [WuXing.EARTH]: { yin: 0, yang: 0 } });
     expect(

@@ -198,7 +198,7 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
           let state = createInitialGameState();
           // P1: current element is (1, 1) -> CONVERT blocked because opposite (yin) is 1
           // P1: shengTarget is (2, 2) -> 强化门槛放开后仍可发动（满溢则亏）
-          // P2: keTarget 双侧为 0 -> ATK 不可用；强破门槛只看源节点，仍可发动（两下均落空）
+          // P2: keTarget 双侧为 0 -> ATK 不可用；强破门槛只看源节点，仍可发动（命中只看阴侧，两下都扣血）
           state = {
             ...state,
             players: {
@@ -264,7 +264,7 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
           let state = createInitialGameState();
           // P1: current element is (1, 1) -> CONVERT blocked because opposite (yang) is 1
           // P1: shengTarget is (2, 2) -> TRANS blocked；强化门槛放开后仍可发动（满溢则亏）
-          // P2: keTarget 双侧为 0 -> 强破门槛只看源节点，仍可发动（两下均落空）
+          // P2: keTarget 双侧为 0 -> 强破门槛只看源节点，仍可发动（命中只看阴侧，两下都扣血）
           state = {
             ...state,
             players: {
@@ -324,7 +324,7 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
         // WOOD: yin 2, yang 1. Drawn stem is YANG (甲木).
         // Opposite side is YIN (2) -> CONVERT prohibited.
         // Node is GuiYi (yin 2, yang 1) -> BURST available.
-        // Overcoming target EARTH 双侧全空 -> ATK 不可用；强破门槛只看源归一，仍可发动（两下均落空）；shengTarget FIRE is (2, 2)
+        // Overcoming target EARTH 双侧全空 -> ATK 不可用；强破门槛只看源归一，仍可发动（命中只看阴侧）；shengTarget FIRE is (2, 2)
         state = {
           ...state,
           players: {
@@ -357,7 +357,7 @@ describe('Ticket 02: CONVERT Gate Boundary Matrix & System Regression', () => {
         // FIRE: yin 1, yang 2. Drawn stem is YIN (丁火).
         // Opposite side is YANG (2) -> CONVERT prohibited.
         // Node is GuiYi (yin 1, yang 2) -> BURST available.
-        // Generation target EARTH is (2, 2) -> TRANS blocked；overcome target METAL 双侧全空 -> 强破门槛只看源归一，仍可发动（两下均落空）
+        // Generation target EARTH is (2, 2) -> TRANS blocked；overcome target METAL 双侧全空 -> 强破门槛只看源归一，仍可发动（命中只看阴侧，两下都扣血）
         state = {
           ...state,
           players: {

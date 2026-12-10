@@ -17,9 +17,8 @@ export const DEFAULT_STRATEGY_WEIGHTS: StrategyWeights = {
   guiyuanProgress: 35,
   breakOpponentGuiYi: 80,
   /**
-   * 每打中对手 1 点血的价值取 600：2026-12-09 实测 500 局平衡自对弈为
-   * 归元 54.4% / 血胜 45.6% / 先手 47.2% / 平均 15.48 回合，最贴近 MCTS 的
-   * 48.1% / 51.9% / 49.1% / 16.3 回合；护栏区间以 AI 实测为准，不按 MCTS 定。
+   * 通用默认的每点扣血估值；生产平衡策略在 `BALANCED_WEIGHTS` 中显式覆盖。
+   * 阴 = 0 必扣血后，该默认值不再兼任平衡锚点，避免两处各写一套调参依据。
    */
   hpDamage: 600,
   suppressNode: 30,

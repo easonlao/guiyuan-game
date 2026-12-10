@@ -499,10 +499,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     /**
      * 对对手的一个节点连续发起 `count` 次攻击，每次独立结算，返回合计打掉的血量。
      *
-     * 命中判定（阴挡刀）：目标是「对方该节点的阴侧」——
+     * 命中判定（阴挡刀）只看目标「对方该节点的阴侧」——
      *   - 阴侧 ≥ 1：被挡下，阴侧 -1，不掉血；
-     *   - 阴侧 = 0 且阳侧 > 0：打中，对手掉 1 血（盘面不变）；
-     *   - 双侧均为 0：无有效目标，这一下不产生任何效果（「破」此时不可用）。
+     *   - 阴侧 = 0：打中，对手掉 1 血（盘面不变）——不管阳侧是多少，包括阳 = 0。
      *
      * 每一下都按当时的盘面判定落点，载荷里的 `polarity` 不参与——
      * 强破的第二下必须能看到「第一下已打掉护体」，否则就不是独立结算。
@@ -511,23 +510,19 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
       let damage = 0;
       for (let pass = 0; pass < count; pass++) {
         const targetNode = readOpponentBoard()[targetElement];
-        const polarity = getMinusTargetPolarity(targetNode);
-        if (polarity === null) {
-          break;
-        }
-        if (polarity === Polarity.YANG) {
+        if (targetNode.yin >= 1) {
+          const prevLevel = targetNode.yin;
+          const newLevel = clampNodeLevel(prevLevel - 1);
+          patchOpponentNode(targetElement, { yin: newLevel });
+          this.lastAttackPoints += this.scaledAttackTransitionPoints(
+            prevLevel,
+            newLevel,
+            Polarity.YIN,
+            opponentBoardBeforeAction
+          );
+        } else {
           damage += 1;
-          continue;
         }
-        const prevLevel = targetNode.yin;
-        const newLevel = clampNodeLevel(prevLevel - 1);
-        patchOpponentNode(targetElement, { yin: newLevel });
-        this.lastAttackPoints += this.scaledAttackTransitionPoints(
-          prevLevel,
-          newLevel,
-          Polarity.YIN,
-          opponentBoardBeforeAction
-        );
       }
       return damage;
     }
@@ -1394,9 +1389,8 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     guiyuanProgress: 35,
     breakOpponentGuiYi: 80,
     /**
-     * 每打中对手 1 点血的价值取 600：2026-12-09 实测 500 局平衡自对弈为
-     * 归元 54.4% / 血胜 45.6% / 先手 47.2% / 平均 15.48 回合，最贴近 MCTS 的
-     * 48.1% / 51.9% / 49.1% / 16.3 回合；护栏区间以 AI 实测为准，不按 MCTS 定。
+     * 通用默认的每点扣血估值；生产平衡策略在 `BALANCED_WEIGHTS` 中显式覆盖。
+     * 阴 = 0 必扣血后，该默认值不再兼任平衡锚点，避免两处各写一套调参依据。
      */
     hpDamage: 600,
     suppressNode: 30,
@@ -1534,9 +1528,9 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
     lightVoid: 100,
     reachKangJi: 50,
     guiyuanProgress: 140,
-    burstExtraTurn: 120,
+    burstExtraTurn: 60,
     breakOpponentGuiYi: 100,
-    hpDamage: 600,
+    hpDamage: 380,
     suppressNode: 30,
     scoreDeltaWeight: 0.8,
     winReward: 1e4,

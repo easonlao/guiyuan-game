@@ -57,8 +57,9 @@ describe('动作价值普查：盘面动作价值排序', () => {
     );
 
     const ranked = [...observations].sort((a, b) => b.value - a.value);
-    // 本盘面（对手土阴侧 1、阳侧 0，两下攻击都被挡下、一滴血打不进去）最优动作是强化。
-    expect(ranked[0].actionType).toBe(ActionType.BURST);
+    // 本盘面（对手土阴侧 1、阳侧 0）：强破第一下挡（阴 1→0）、第二下打中本体 -1 血，
+    // 还附带连动，价值高于强化。阴 = 0 时阳侧不参与结算（血量版裁决）。
+    expect(ranked[0].actionType).toBe(ActionType.BURST_ATK);
     expect(ranked[0].value).toBeGreaterThan(ranked[1].value);
 
     // 价值 = 盘面分量 + 规则估值分分量；两者都可见。
@@ -85,9 +86,11 @@ describe('动作价值普查：盘面动作价值排序', () => {
   });
 
   it('报出盘面内被支配动作（严格低于同盘面另一可用动作）', () => {
+    // 对手阴侧 2（两下都挡、阴 2→1→0、0 伤害）：强破不扣血，只磨阴侧 + 换连动，
+    // 不如强化两级盘面 + 连动；ATK 同样磨阴侧但没连动，被 BURST 严格支配。
     const state = gameStateWith({
       P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } },
-      P2: { [WuXing.EARTH]: { yin: 1, yang: 0 } },
+      P2: { [WuXing.EARTH]: { yin: 2, yang: 0 } },
       currentPlayer: 'P1',
     });
     const observations = evaluateActionValues(state, tianGanNamed('甲'));

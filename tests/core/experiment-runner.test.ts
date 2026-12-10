@@ -217,7 +217,7 @@ describe('Ticket 06 - 声明式矩阵 (strategy × scoreConfig × rule mode)', (
 });
 
 describe('Ticket 06 - 基线复现 (self-distortion alarm)', () => {
-  it('默认参数下复现血量版基线 52.95% / 15.60 / 47.05%，容差 ≤1.5 个百分点', () => {
+  it('默认参数下复现血量版命中修复后基线 51.10% / 14.67 / 45.60%，容差 ≤1.5 个百分点', () => {
     const balanced = DEFAULT_STRATEGY_VARIANTS.find((variant) => variant.name === '平衡')!;
     const defaultConfig = DEFAULT_SCORE_CONFIG_VARIANTS.find(
       (variant) => variant.name === 'default',
@@ -233,12 +233,12 @@ describe('Ticket 06 - 基线复现 (self-distortion alarm)', () => {
 
     expect(report.cells).toHaveLength(1);
     const cell = report.cells[0];
-    // 血量版实测（2026-12-09，2000 局、种子 10000、平衡自对弈、30 回合）：
-    // 归元率 52.95%、平均大回合 15.598、先手胜率 47.05%。这是规则与估值改动的真实后果，
+    // 阴 = 0 必扣血与配套 AI 估值调整后实测（2026-12-10，2000 局、种子 10000、平衡自对弈、30 回合）：
+    // 归元率 51.10%、平均大回合 14.665、先手胜率 45.60%。这是规则与估值改动的真实后果，
     // 不是管道失真；500 局正式护栏仍按 GuardrailBand.ts 的独立口径判定。
-    expect(Math.abs(cell.guiYuanRate - 0.5295)).toBeLessThanOrEqual(0.015);
-    expect(Math.abs(cell.avgRounds - 15.598)).toBeLessThanOrEqual(1.5);
-    expect(Math.abs(cell.p1WinRate - 0.4705)).toBeLessThanOrEqual(0.015);
+    expect(Math.abs(cell.guiYuanRate - 0.511)).toBeLessThanOrEqual(0.015);
+    expect(Math.abs(cell.avgRounds - 14.665)).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(cell.p1WinRate - 0.456)).toBeLessThanOrEqual(0.015);
   });
 
   it('矩阵自对弈格与直接调用 HeadlessBenchmark 完全一致 (薄层不引入偏差)', () => {
@@ -643,7 +643,8 @@ describe('Ticket 09 - board-only 终局结算按盘面进度（剥离计分）',
     const base = {
       matches: 300,
       baseSeed: 10000,
-      maxRounds: MAX_ROUNDS,
+      // 缩短回合上限，确保两种结算方式都实际走到 ROUND_LIMIT 分支。
+      maxRounds: 5,
       strategyP1: aggressiveStrategy,
       strategyP2: pureSuppressStrategy,
       rules: { isBoardOnly: true },

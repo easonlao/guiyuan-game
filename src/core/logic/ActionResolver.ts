@@ -4,8 +4,8 @@
  *
  * 胜负规则（血量版）：先手 6 血、后手 7 血。
  *   - 【破】对「对手相克节点」发起 1 次攻击；【强破】对同一目标连打 2 次，两次独立结算。
- *   - 每次攻击的命中判定看对手该节点的阴侧：阴侧 ≥ 1 → 被挡下，阴侧 -1，不掉血；
- *     阴侧 = 0（且阳侧 > 0）→ 打中，对手掉 1 血，盘面不变。
+ *   - 每次攻击的命中判定只看对手该节点的阴侧：阴侧 ≥ 1 → 被挡下，阴侧 -1，不掉血；
+ *     阴侧 = 0 → 打中，对手掉 1 血，盘面不变（阳侧不参与判定，包括阳 = 0）。
  *   - 血量归零 → 判负；五个节点双侧都 ≥ 1（归元）→ 立即获胜。
  *     同一招里两者同时发生时归元方赢：已归元的一方不会因血量归零输掉，
  *     对手把他打到 0 血时对局当场结束、判归元方胜（即使那一招是自带连动的强破）。
@@ -35,7 +35,7 @@ import {
   isBoardTingPai,
   settleByRoundLimit,
 } from './State.js';
-import { getMinusTargetPolarity, getPlusTargetPolarity } from './ActionCandidates.js';
+import { getPlusTargetPolarity } from './ActionCandidates.js';
 import { ScoreCalculator } from './ScoreCalculator.js';
 
 /** 爆发动作 (BURST / BURST_ATK) 的作用次数：两次独立的 ±1，每次之前重新读盘面选侧 */
@@ -71,10 +71,9 @@ export class ActionResolver {
   /**
    * 对对手的一个节点连续发起 `count` 次攻击，每次独立结算，返回合计打掉的血量。
    *
-   * 命中判定（阴挡刀）：目标是「对方该节点的阴侧」——
+   * 命中判定（阴挡刀）只看目标「对方该节点的阴侧」——
    *   - 阴侧 ≥ 1：被挡下，阴侧 -1，不掉血；
-   *   - 阴侧 = 0 且阳侧 > 0：打中，对手掉 1 血（盘面不变）；
-   *   - 双侧均为 0：无有效目标，这一下不产生任何效果（「破」此时不可用）。
+   *   - 阴侧 = 0：打中，对手掉 1 血（盘面不变）——不管阳侧是多少，包括阳 = 0。
    *
    * 每一下都按当时的盘面判定落点，载荷里的 `polarity` 不参与——
    * 强破的第二下必须能看到「第一下已打掉护体」，否则就不是独立结算。
@@ -90,25 +89,21 @@ export class ActionResolver {
     for (let pass = 0; pass < count; pass++) {
       // 每一下都重新读盘面（上一下可能已经改了阴侧），这就是「两次独立结算」。
       const targetNode = readOpponentBoard()[targetElement];
-      const polarity = getMinusTargetPolarity(targetNode);
-      if (polarity === null) {
-        break;
-      }
-      if (polarity === Polarity.YANG) {
-        // 阴侧已空，打中本体：掉 1 血，盘面不变。
+      if (targetNode.yin >= 1) {
+        // 阴侧 ≥ 1：被挡下，阴侧 -1。
+        const prevLevel = targetNode.yin;
+        const newLevel = clampNodeLevel(prevLevel - 1);
+        patchOpponentNode(targetElement, { yin: newLevel });
+        this.lastAttackPoints += this.scaledAttackTransitionPoints(
+          prevLevel,
+          newLevel,
+          Polarity.YIN,
+          opponentBoardBeforeAction,
+        );
+      } else {
+        // 阴侧 = 0：打中本体，掉 1 血，盘面不变（阳侧不参与，包括阳 = 0）。
         damage += 1;
-        continue;
       }
-      // 阴侧 ≥ 1：被挡下，阴侧 -1。
-      const prevLevel = targetNode.yin;
-      const newLevel = clampNodeLevel(prevLevel - 1);
-      patchOpponentNode(targetElement, { yin: newLevel });
-      this.lastAttackPoints += this.scaledAttackTransitionPoints(
-        prevLevel,
-        newLevel,
-        Polarity.YIN,
-        opponentBoardBeforeAction,
-      );
     }
     return damage;
   }
@@ -168,7 +163,7 @@ export class ActionResolver {
 
     // AI 启发式估值分（不是游戏分数：不进 GameState、不参与胜负，只回给估值器）
     let scoreDelta = 0;
-    // 本次动作打掉对手的血量（被挡下 / 落空为 0）
+    // 本次动作打掉对手的血量（被阴侧挡下为 0）
     let damageDealt = 0;
     let extraTurn = false;
     // Stryker disable next-line BooleanLiteral: success 初值仅在非法 actionType 下可观测；枚举各 case 均显式置 true，生产不可达

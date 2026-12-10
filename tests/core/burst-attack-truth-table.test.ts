@@ -3,12 +3,13 @@
  *
  * 规则：源节点消耗阳侧 1 级；对对手相克节点连打 2 次，每次重新读盘面独立结算——
  * 目标阴侧 >= 1 则被挡下（阴侧 -1、不掉血）；阴侧为 0 则打中本体（对手掉 1 血，盘面不变）。
- * 两次都打不中（目标双侧为 0）时，强破仍然成功并换到连动。
+ * 两次攻击都按当次盘面单独判定，目标双侧为 0 时也照样扣血，没有「落空」。
  *
  * 接缝：`ActionResolver.resolve`（断言结算后的盘面、掉血数 `damageDealt`、`extraTurn` 与引用相等）。
  */
 import { describe, it, expect } from 'vitest';
 import { ActionResolver } from '../../src/core/logic/ActionResolver.js';
+import { getAvailableActions } from '../../src/core/logic/ActionCandidates.js';
 import { ActionType, NodeLevel, Polarity, WuXing } from '../../src/core/types/index.js';
 import { gameStateWith } from '../../tools/BoardFixture.js';
 
@@ -26,14 +27,14 @@ interface BurstAtkCell {
 
 /**
  * 血量版的 9 格强破真值表（节点等级只有 0/1/2 三档）。
- * 阴 = 2：两下都被挡；阴 = 1：第一下被挡、第二下打中；阴 = 0 且阳 > 0：两下都打中；
- * (0, 0)：没有可打的一侧，两下都落空。
+ * 命中判定只看阴侧：阴 ≥ 1 挡下（阴 -1）；阴 = 0 直接掉 1 血，阳侧不参与。
+ * 阴 = 2：两下都挡；阴 = 1：第一下挡、第二下打中；阴 = 0：两下都打中（含阳 = 0）。
  */
 const TRUTH_TABLE: readonly BurstAtkCell[] = [
-  { before: [0, 0], after: [0, 0], damage: 0 },
+  { before: [0, 0], after: [0, 0], damage: 2 },
   { before: [0, 1], after: [0, 1], damage: 2 },
   { before: [0, 2], after: [0, 2], damage: 2 },
-  { before: [1, 0], after: [0, 0], damage: 0 },
+  { before: [1, 0], after: [0, 0], damage: 1 },
   { before: [1, 1], after: [0, 1], damage: 1 },
   { before: [1, 2], after: [0, 2], damage: 1 },
   { before: [2, 0], after: [0, 0], damage: 0 },
@@ -128,14 +129,26 @@ describe('强破 (BURST_ATK) 两次独立结算真值表', () => {
     expect(result.damageDealt).toBe(1);
   });
 
-  it('目标双侧为空 (0, 0)：两下都落空，强破仍然成功并换到连动', () => {
+  it('目标双侧为空 (0, 0)：两下都直接扣血，不落空', () => {
     const state = buildState([0, 0]);
 
     const result = resolver.resolve(state, burstAtkPayload);
 
     expect(result.success).toBe(true);
-    expect(result.damageDealt).toBe(0);
-    expect(result.nextState.players.P2.hp).toBe(7);
+    expect(result.damageDealt).toBe(2);
+    expect(result.nextState.players.P2.hp).toBe(5);
     expect(result.extraTurn).toBe(true);
+  });
+
+  it('普通破打 (阴0, 阳0)：候选层不生成【破】（防止开局满盘空节点被刷伤害），有意为之', () => {
+    const state = buildState([0, 0]);
+    // 甲 = 木·阳；P2 土 = (0,0) 时普通破不可用。
+    const jiaWoodYang = { name: '甲', element: WuXing.WOOD, polarity: Polarity.YANG };
+
+    const actions = getAvailableActions(state, jiaWoodYang);
+
+    expect(actions.some((a) => a.actionType === ActionType.ATK)).toBe(false);
+    // 强破不受目标状态限制，源归一即可发动。
+    expect(actions.some((a) => a.actionType === ActionType.BURST_ATK)).toBe(true);
   });
 });

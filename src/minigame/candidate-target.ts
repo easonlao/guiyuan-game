@@ -48,7 +48,7 @@ export interface CandidateTargetContext {
  * 因此「按钮说打哪」与「弧画在哪」不会分叉。
  *
  * 返回 `null` 表示这一下不落在任何槽位上，不画弧：`PASS` 原地消散；
- * 强破打在双侧均为虚空的目标上时核心层两下都落空，同样无落点。
+ * 强破打在双侧均为虚空的目标上时没有会变盘面的槽位（命中只看阴侧，直接扣血），同样无落点。
  */
 export function resolveCandidateTarget(
   action: ActionPayload,
@@ -95,7 +95,7 @@ function onOpponentBoard(
   const node = context.boards[player][element];
   const polarity = action.polarity ?? opponentSide(action, node);
   if (polarity === null) {
-    // 强破打在双侧均为虚空的目标上：核心层两下都落空，没有会变的侧，也没有可打中的本体。
+    // 强破打在双侧均为虚空的目标上：没有会变盘面的槽位（命中只看阴侧，直接扣血），不画弧。
     return null;
   }
   return { player, element, polarity };

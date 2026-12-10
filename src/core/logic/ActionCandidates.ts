@@ -33,10 +33,11 @@ export function getPlusTargetPolarity(node: NodeData): Polarity | null {
 }
 
 /**
- * 获取减法（相克）候选的目标侧 —— 「阴挡刀」规则：
+ * 获取减法（相克）候选的目标侧 —— 「阴挡刀」规则（血量版裁决：命中判定只看阴侧）：
  * 对手该节点阴侧 ≥ 1 时，攻击落在阴侧（被挡下，阴侧 -1、不掉血）；
- * 阴侧 = 0 时落在阳侧（突破护体，对手掉 1 血）。
- * 双侧都为 0 时无有效目标（既挡不了、也没有可掉的阳侧），返回 null。
+ * 阴侧 = 0 时落在阳侧（对手掉 1 血）。
+ * 双侧都为 0 时没有会变盘面的槽位，返回 null——注意这只影响候选门槛与落点解析：
+ * 结算（`ActionResolver.applyStrikes`）只看阴侧，阴 = 0 时照样扣血（含双侧全空）。
  */
 export function getMinusTargetPolarity(node: NodeData): Polarity | null {
   if (node.yin >= 1) {
@@ -130,7 +131,8 @@ export function getAvailableActions(
     }
 
     // 2.2 若为阳天干，且相克目标有可攻击的一侧（阴侧护体或阳侧本体），支持相克破 (ATK)。
-    // 目标双侧都为 0 时不可用（见 getMinusTargetPolarity）。
+    // 目标双侧都为 0 时不生成候选（见 getMinusTargetPolarity）——防止开局满盘空节点被刷伤害；
+    // 强破 (BURST_ATK) 门槛只看源节点归一，不受目标状态限制，见下方 3.2。
     if (stemPolarity === Polarity.YANG) {
       const keEl = OVERCOMING_CYCLE[stemElement];
       const targetPolarity = getMinusTargetPolarity(opponentBoard[keEl]);
@@ -174,7 +176,7 @@ export function getAvailableActions(
     });
 
     // 3.2 强破 (BURST_ATK): 消耗阳侧，对同一目标连打 2 次。
-    // 门槛只看源节点归一：目标双侧都为 0 时两下都落空（仍付出阳侧 -1 的代价），
+    // 门槛只看源节点归一：目标状态不参与（阴 = 0 直接扣血，含双侧全空），
     // 目标侧在解析时逐次决定，候选不预先钉死 polarity。
     actions.push({
       actionType: ActionType.BURST_ATK,

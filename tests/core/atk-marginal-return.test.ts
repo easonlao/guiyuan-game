@@ -99,16 +99,17 @@ describe('【破】盘面边际收益口径 (atkTempoGain)', () => {
     expect(opponentBoard(result.nextState)[WuXing.WATER].yin).toBe(1);
   });
 
-  it('双侧都是 0：没有可打的一侧，盘面与血量都不变', () => {
+  it('双侧都是 0：结算只看阴侧，直接打中扣 1 血（破不在候选里；强破仍能发动）', () => {
     const state = gameStateWith({
       P2: { [WuXing.WATER]: { yin: 0, yang: 0 } },
     });
     const before = opponentBoard(state);
-    // 强制结算：这种局面下【破】本不在合法候选里；直接调用也不会有任何效果。
+    // 强制结算：这种局面下【破】本不在合法候选里；但结算只看阴侧，阴 = 0 直接扣血。
     const result = resolveAtk(state, WuXing.EARTH, Polarity.YIN);
 
     expect(opponentBoard(result.nextState)).toEqual(before);
-    expect(result.damageDealt).toBe(0);
+    expect(result.damageDealt).toBe(1);
+    expect(result.nextState.players.P2.hp).toBe(6);
     expect(atkTempoGain(before, opponentBoard(result.nextState))).toBe(0);
   });
 

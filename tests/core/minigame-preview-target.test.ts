@@ -163,7 +163,7 @@ describe('resolvePreviewGhost: 幽灵态真跑解析器（票 04）', () => {
     expect(resolvePreviewOutcome(action, state).nextState.players.P2.hp).toBe(5);
   });
 
-  it('强破：目标双侧均为虚空时两下都落空，无幽灵态', () => {
+  it('强破：目标双侧均为虚空时无幽灵态（命中只看阴侧，两下都扣血、盘面不变）', () => {
     const state = stateWith(
       { P1: { [WuXing.WOOD]: { yin: 1, yang: 1 } }, P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } } },
       JIA,
@@ -175,7 +175,9 @@ describe('resolvePreviewGhost: 幽灵态真跑解析器（票 04）', () => {
       consumePolarity: Polarity.YANG,
     };
 
+    // 双侧均虚空：没有会变盘面的槽位，不画弧；两下仍各扣 1 血。
     expect(resolvePreviewGhost(action, state)).toBeNull();
+    expect(resolvePreviewOutcome(action, state).nextState.players.P2.hp).toBe(5);
   });
 
   it('PASS 没有落点：不伪造幽灵态', () => {
