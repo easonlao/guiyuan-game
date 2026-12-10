@@ -2,9 +2,10 @@ import { performance } from 'node:perf_hooks';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { writeFileSync } from 'node:fs';
-import type {
+import {
   ActionPayload,
   GameState,
+  INITIAL_HP,
   PlayerId,
   TianGanInfo,
 } from '@guiyuan/game/core/types/domain.js';
@@ -23,6 +24,11 @@ export interface SearchContext {
 export interface MctsOptions {
   readonly simulations: number;
   readonly seed: number;
+}
+
+export interface InitialHp {
+  readonly P1: number;
+  readonly P2: number;
 }
 
 export interface ChanceStats {
@@ -244,15 +250,25 @@ export interface MctsDecisionRecord extends MctsDecision {
 export interface MctsMatchResult {
   readonly seed: number;
   readonly simulations: number;
+  readonly initialHp: InitialHp;
   readonly finalState: GameState;
   readonly durationMs: number;
   readonly decisions: readonly MctsDecisionRecord[];
 }
 
-export function runMctsMatch(seed: number, simulations = 200): MctsMatchResult {
+export function runMctsMatch(seed: number, simulations = 200, initialHp?: InitialHp): MctsMatchResult {
+  const hp: InitialHp = initialHp ?? { P1: INITIAL_HP.P1, P2: INITIAL_HP.P2 };
   const prng = createPRNG(seed);
+  const initial = createInitialGameState();
+  const state: GameState = {
+    ...initial,
+    players: {
+      P1: { ...initial.players.P1, hp: hp.P1 },
+      P2: { ...initial.players.P2, hp: hp.P2 },
+    },
+  };
   let context: SearchContext = {
-    state: createInitialGameState(),
+    state,
     prngState: prng.getState(),
     isExtraTurn: false,
   };
@@ -282,6 +298,7 @@ export function runMctsMatch(seed: number, simulations = 200): MctsMatchResult {
   return {
     seed,
     simulations,
+    initialHp: hp,
     finalState: context.state,
     durationMs: performance.now() - start,
     decisions,
