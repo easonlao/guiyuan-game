@@ -13,23 +13,20 @@ import { ActionScore, DecisionStrategy, StrategyWeights } from './types.js';
 /**
  * 平衡策略权重 (对齐 GDD：归一 > 攻击)
  *
- * `hpDamage` = 每打掉 1 点血的价值。取 600 的依据（2026-12-09 实测，500 局启发式 AI 平衡自对弈、
- * `baseSeed` 10000，只改这一个权重）：
- *   120  → 归元 97.6% / 血胜  2.4% / 先手胜率 45.2% / 平均 13.45 回合（AI 几乎不攻击）
- *   320  → 归元 82.0% / 血胜 18.0% / 先手胜率 43.4% / 平均 14.42 回合
- *   600  → 归元 54.4% / 血胜 45.6% / 先手胜率 47.2% / 平均 15.48 回合（两种胜利方式接近均衡，取此值）
- *   1200 → 归元 42.6% / 血胜 57.4% / 先手胜率 48.2% / 平均 15.73 回合
- * MCTS 推演的参照值是先手胜率 49.1% / 归元 48.1% / 血胜 51.9% / 平均 16.3 回合。
- * 其余预设未单独实测，按「原 `causeDamage` 的相对比例」同比例换算。
+ * `hpDamage` = 每打掉 1 点血的价值。阴 = 0 必扣血后，空阴目标不再被当成落空，
+ * 攻击机会增加，沿用 600 会让 500 局平衡自对弈变成归元 16.2% / 血胜 83.8%。
+ * 2026-12-10 重新实测（500 局、`baseSeed` 10000）后取 380，并把连动收益从 120
+ * 调至 60：归元 50.6% / 血胜 49.4% / 先手胜率 45.6%。2000 局复测为归元 51.1% /
+ * 血胜 48.9% / 先手胜率 45.6% / 平均 14.665 回合。
  */
 export const BALANCED_WEIGHTS: StrategyWeights = {
   reachGuiYi: 240,
   lightVoid: 100,
   reachKangJi: 50,
   guiyuanProgress: 140,
-  burstExtraTurn: 120,
+  burstExtraTurn: 60,
   breakOpponentGuiYi: 100,
-  hpDamage: 600,
+  hpDamage: 380,
   suppressNode: 30,
   scoreDeltaWeight: 0.8,
   winReward: 10000,

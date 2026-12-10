@@ -276,7 +276,7 @@ export const CENSUS_STEP_CONDITIONS: readonly CensusStepCondition[] = [
   {
     key: 'opponent-all-void',
     condition: '对手全空',
-    description: '对手 10 侧全部虚空 (0)，【破】已无合法目标（【强破】仍可发动但两下落空）',
+    description: '对手 10 侧全部虚空 (0)，【破】已无合法目标（【强破】仍可发动，两下都直接扣血）',
   },
 ];
 

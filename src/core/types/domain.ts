@@ -154,7 +154,7 @@ export interface ActionResult {
    * 启发式估值分：只供 AI 动作估值使用，不是游戏分数，不进 `GameState`、不参与胜负。
    */
   readonly scoreDelta: number;
-  /** 本次动作实际打掉对手的血量（被挡下或落空为 0）。 */
+  /** 本次动作实际打掉对手的血量（被阴侧挡下为 0）。 */
   readonly damageDealt: number;
   readonly extraTurn: boolean;
   readonly message?: string;

@@ -213,10 +213,11 @@ describe('GameScene：唯一候选自动流转（场景级逐类覆盖）', () =
     tapButton(input, burstAtk as Button);
     advanceUntil(scene, () => scene.turnManager.isExtraTurnActive());
 
-    // 强破：消耗木阳侧 (1 -> 0)，P2 土阴侧 0、阳侧 0 -> 两下都落空（盘面不变）。
+    // 强破：消耗木阳侧 (1 -> 0)，P2 土 (0,0)：命中只看阴侧，两下都直接扣血（对手 7 -> 5）。
     const state = scene.turnManager.getState();
     expect(state.players.P1.board[WuXing.WOOD]).toEqual({ yin: 1, yang: 0 });
     expect(state.players.P2.board[WuXing.EARTH]).toEqual({ yin: 0, yang: 0 });
+    expect(state.players.P2.hp).toBe(5);
   });
 
   it('连动回合仅剩唯一【消散过牌】：无按钮自动流转，盘面不变但行动权交接', () => {
@@ -1277,7 +1278,7 @@ describe('GameScene：按住预览的路径箭头与幽灵态（票 04）', () =
     expect(scene.board.preview?.targetBadge).toBeNull();
   });
 
-  it('强破打双侧全空的目标：有路径但无幽灵态（核心层无护体可破、两下都落空）', () => {
+  it('强破打双侧全空的目标：有路径但无幽灵态（命中只看阴侧，两下都直接扣血、盘面不变）', () => {
     const scene = new GameScene({
       ...FAST_TIMING,
       initialState: gameStateWith({
@@ -1599,7 +1600,7 @@ describe('GameScene：归一庆祝由 node:stateChanged 触发', () => {
   });
 
   it('已归一的节点再抬升一侧（1 -> 2）不重复庆祝', () => {
-    // 甲木（木·阳）与相生火都已归一 (1,1)：P2 土双侧全空，【破】不可用、【强破】两下落空但可选，
+    // 甲木（木·阳）与相生火都已归一 (1,1)：P2 土双侧全空，【破】不可用、【强破】仍可发动（命中只看阴侧，两下都扣血），
     // 候选并列【强化】【强破】，点【强化】：消耗木阴，火先阴侧 1 -> 2、再阳侧 1 -> 2 到 (2, 2)。
     // 火节点早已归一，这一手不是「新达成归一」，不该再播庆祝。
     const scene = new GameScene({

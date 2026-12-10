@@ -91,8 +91,8 @@ describe('ActionResolver (Pure Immutable Calculations)', () => {
     expect(result.nextState.players.P2.board[WuXing.EARTH]).toEqual({ yin: 0, yang: 0 });
   });
 
-  it('ATK (破): has no effect on a target whose both sides are 0 (the strike finds no valid side)', () => {
-    // 这种局面下「破」本不在合法候选里；直接调用结算器也不会掉血
+  it('ATK (破): strikes the body when both sides are 0, dealing 1 damage (yin is the only defense)', () => {
+    // 这种局面下「破」不在合法候选里；但结算只看阴侧：阴 = 0 直接打中扣血，阳侧不参与
     const initialState = createInitialGameState();
     const result = resolver.resolve(initialState, {
       actionType: ActionType.ATK,
@@ -102,8 +102,8 @@ describe('ActionResolver (Pure Immutable Calculations)', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(result.damageDealt).toBe(0);
-    expect(result.nextState.players.P2.hp).toBe(7);
+    expect(result.damageDealt).toBe(1);
+    expect(result.nextState.players.P2.hp).toBe(6);
     expect(result.nextState.players.P2.board[WuXing.EARTH]).toEqual({ yin: 0, yang: 0 });
   });
 

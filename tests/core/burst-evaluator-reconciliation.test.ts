@@ -288,8 +288,9 @@ describe('AI 估值器对账：已知差异——净零爆发在差分模型下�
     expect(weighted.breakdown.burstScore).toBe(W.burstExtraTurn);
   });
 
-  it('强破目标 (0,0)：逐侧信号全为 0、一滴血没打进去，仍然记一次连动', () => {
-    // 源节点 (1,2) 消耗阳侧后仍是 (1,1)；对手目标双侧为空，两下都没有可打的侧。
+  it('强破目标 (0,0)：结算只看阴侧，两下都扣血；盘面差分仍为零、只有 hpDamage 记 2', () => {
+    // 源节点 (1,2) 消耗阳侧后仍是 (1,1)；对手目标双侧为空，命中判定只看阴侧：
+    // 阴 = 0 两下都打中，对手 -2 血；盘面完全不变（净零），逐侧信号全为 0。
     const state = gameStateWith({
       P1: { [WuXing.WOOD]: { yin: 1, yang: 2 } },
       P2: { [WuXing.EARTH]: { yin: 0, yang: 0 } },
@@ -301,17 +302,18 @@ describe('AI 估值器对账：已知差异——净零爆发在差分模型下�
       hits[name] =
         score.breakdown.hpScore + score.breakdown.unityScore + score.breakdown.suppressionScore;
     }
+    // 只有 hpDamage 通过 signalOnly 记到 2（两次各扣 1 血）；其余逐侧信号全为 0。
     expect(hits).toEqual({
       reachGuiYi: 0,
       lightVoid: 0,
       reachKangJi: 0,
       breakOpponentGuiYi: 0,
-      hpDamage: 0,
+      hpDamage: 2,
       suppressNode: 0,
     });
 
     const weighted = evaluator.evaluate(state, jiaWoodYang, burstAtk);
-    expect(weighted.breakdown.hpScore).toBe(0);
+    expect(weighted.breakdown.hpScore).toBe(2 * W.hpDamage);
     expect(weighted.breakdown.unityScore).toBe(1 * W.guiyuanProgress * 0.2);
     expect(weighted.breakdown.suppressionScore).toBe(0);
     expect(weighted.breakdown.burstScore).toBe(W.burstExtraTurn);

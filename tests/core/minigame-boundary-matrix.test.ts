@@ -106,7 +106,7 @@ describe('ADR-0008 & Issue 02: Boundary Matrix Verification & Single-Candidate A
               ...state.players.P2,
               board: {
                 ...state.players.P2.board,
-                [keEl]: { yang: 0, yin: 0 }, // Ke target 双侧全空 -> ATK 封死；强破仍可发动（两下落空）
+                [keEl]: { yang: 0, yin: 0 }, // Ke target 双侧全空 -> ATK 封死；强破仍可发动（命中只看阴侧，两下都扣血）
               },
             },
           },
@@ -267,7 +267,7 @@ describe('ADR-0008 & Issue 02: Boundary Matrix Verification & Single-Candidate A
               ...state.players.P2,
               board: {
                 ...state.players.P2.board,
-                [keEl]: { yang: 0, yin: 0 }, // Ke blocked -> ATK 封死；强破仍可发动（两下落空）
+                [keEl]: { yang: 0, yin: 0 }, // Ke blocked -> ATK 封死；强破仍可发动（命中只看阴侧，两下都扣血）
               },
             },
           },
@@ -315,7 +315,7 @@ describe('ADR-0008 & Issue 02: Boundary Matrix Verification & Single-Candidate A
               ...state.players.P2,
               board: {
                 ...state.players.P2.board,
-                [keEl]: { yang: 0, yin: 0 }, // Ke blocked -> 强破仍可发动（两下落空）
+                [keEl]: { yang: 0, yin: 0 }, // Ke blocked -> 强破仍可发动（命中只看阴侧，两下都扣血）
               },
             },
           },
