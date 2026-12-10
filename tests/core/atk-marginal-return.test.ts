@@ -12,6 +12,7 @@ import {
   ScoreCalculator,
   type PointsConfig,
 } from '../../src/core/logic/ScoreCalculator.js';
+import { BALANCED_WEIGHTS } from '../../src/core/ai/Strategy.js';
 import { gameStateWith } from '../../tools/BoardFixture.js';
 import { atkTempoGain, countActionsToGuiYuan } from '../../tools/Metrics.js';
 import { measureAtkSequence, runAtkMarginalReturn } from '../../tools/AtkMarginalReturn.js';
@@ -152,6 +153,47 @@ describe('【破】盘面边际收益口径 (atkTempoGain)', () => {
 });
 
 describe('【破】连续序列的不变量（不是复述报告数字）', () => {
+  it('打中本体时按生产平衡策略计入掉血价值，削阴收益保持不变', () => {
+    const sequence = measureAtkSequence({
+      [WuXing.WATER]: { yin: 0, yang: 1 },
+    });
+
+    expect(BALANCED_WEIGHTS.hpDamage).toBe(380);
+    expect(sequence.steps).toHaveLength(7);
+    for (const step of sequence.steps) {
+      expect(step.gain).toBe(0);
+      expect(step.damageDealt).toBe(1);
+      expect(step.hpGain).toBe(BALANCED_WEIGHTS.hpDamage);
+      expect(step.combinedGain).toBe(BALANCED_WEIGHTS.hpDamage);
+    }
+    expect(sequence.totalGain).toBe(0);
+    expect(sequence.totalHpGain).toBe(7 * BALANCED_WEIGHTS.hpDamage);
+    expect(sequence.totalCombinedGain).toBe(7 * BALANCED_WEIGHTS.hpDamage);
+  });
+
+  it('削阴与掉血分开计量，合计同时包含两种收益', () => {
+    const sequence = measureAtkSequence({
+      [WuXing.WATER]: { yin: 2, yang: 1 },
+    });
+
+    expect(sequence.steps.map((step) => step.gain)).toEqual([
+      0,
+      1,
+      ...Array.from({ length: 7 }, () => 0),
+    ]);
+    expect(sequence.steps.map((step) => step.hpGain)).toEqual([
+      0,
+      0,
+      ...Array.from({ length: 7 }, () => BALANCED_WEIGHTS.hpDamage),
+    ]);
+    expect(sequence.steps.map((step) => step.combinedGain)).toEqual([
+      0,
+      1,
+      ...Array.from({ length: 7 }, () => BALANCED_WEIGHTS.hpDamage),
+    ]);
+    expect(sequence.totalCombinedGain).toBe(sequence.totalGain + sequence.totalHpGain);
+  });
+
   it('双侧全空的盘面没有可打的目标：0 次命中且封顶', () => {
     const sequence = measureAtkSequence({
       [WuXing.WOOD]: { yin: 0, yang: 0 },

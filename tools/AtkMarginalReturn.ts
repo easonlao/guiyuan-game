@@ -1,10 +1,10 @@
 /**
  * 归元弈 (Guiyuan) - 【破】(ATK) 盘面边际收益诊断 (ticket 08)
  *
- * 目的：测量【破】在盘面上的边际价值随「使用次数」与「所处阶段」的变化曲线，
- * 判定它有没有递减收益。本诊断**剥离计分**：边际收益口径是 `Metrics.atkTempoGain`
- * （一次【破】使对手「还差几次行动到五行归元」增加的量），只读盘面等级，不读取任何
- * 分数、权重或计分配置。计分轴的作用由 ticket 09 单独测量。
+ * 目的：测量【破】的边际价值随「使用次数」与「所处阶段」的变化曲线，
+ * 判定它有没有递减收益。合计收益拆成两项：削阴收益沿用 `Metrics.atkTempoGain`
+ * （一次【破】使对手「还差几次行动到五行归元」增加的量），掉血收益按生产平衡
+ * 策略的 `BALANCED_WEIGHTS.hpDamage` 计算；两者都不是胜率或规则计分。
  *
  * 只使用既有接缝：
  *   - `ActionResolver.resolve`（场景接缝）：在受控盘面上结算单次【破】；
@@ -25,6 +25,7 @@ import {
 } from '@guiyuan/game/core/types/domain.js';
 import { ActionResolver } from '@guiyuan/game/core/logic/ActionResolver.js';
 import { getMinusTargetPolarity } from '@guiyuan/game/core/logic/ActionCandidates.js';
+import { BALANCED_WEIGHTS } from '@guiyuan/game/core/ai/Strategy.js';
 import { type BoardOverrides, type NodeLevelOverride, gameStateWith } from './BoardFixture.js';
 import { atkTempoGain, countActionsToGuiYuan } from './Metrics.js';
 import { runCliIfDirect } from './cli.js';
@@ -42,6 +43,9 @@ export const ATTACK_SOURCE_ORDER: readonly WuXing[] = [
   WuXing.METAL,
 ];
 
+/** 每点掉血沿用生产平衡 AI 的估值（BALANCED_WEIGHTS.hpDamage），不另定换算系数。 */
+export const HP_DAMAGE_VALUE = BALANCED_WEIGHTS.hpDamage;
+
 // ---------------------------------------------------------------------------
 // 数据结构
 // ---------------------------------------------------------------------------
@@ -55,9 +59,14 @@ export interface AtkStep {
   readonly polarity: Polarity;
   readonly levelBefore: NodeLevel;
   readonly levelAfter: NodeLevel;
-  /** 盘面边际收益：对手 `actionsToGuiYuan` 的增量 */
+  /** 削阴收益：对手 `actionsToGuiYuan` 的增量 */
   readonly gain: number;
   readonly cumulativeGain: number;
+  readonly damageDealt: number;
+  /** 掉血收益 = damageDealt × HP_DAMAGE_VALUE */
+  readonly hpGain: number;
+  readonly combinedGain: number;
+  readonly cumulativeCombinedGain: number;
   /** 本次结算后对手还差几次行动到五行归元 */
   readonly actionsToGuiYuan: number;
 }
@@ -73,14 +82,21 @@ export interface AtkSequence {
   readonly damageDealt: number;
   readonly initialActionsToGuiYuan: number;
   readonly finalActionsToGuiYuan: number;
+  /** 削阴收益合计 */
   readonly totalGain: number;
+  readonly totalHpGain: number;
+  readonly totalCombinedGain: number;
 }
 
 /** 单一节点（阴阳同起始等级）逐次【破】的边际收益曲线 */
 export interface AtkSideCurve {
   readonly startLevel: NodeLevel;
   readonly gains: readonly number[];
+  readonly hpGains: readonly number[];
+  readonly combinedGains: readonly number[];
   readonly totalGain: number;
+  readonly totalHpGain: number;
+  readonly totalCombinedGain: number;
   readonly hitsToCap: number;
   readonly isCapped: boolean;
 }
@@ -118,6 +134,7 @@ export function measureAtkSequence(opponentOverrides: BoardOverrides): AtkSequen
   const resolver = new ActionResolver();
   const steps: AtkStep[] = [];
   let cumulativeGain = 0;
+  let cumulativeCombinedGain = 0;
 
   const initialActionsToGuiYuan = countActionsToGuiYuan(state.players.P2.board);
 
@@ -147,7 +164,10 @@ export function measureAtkSequence(opponentOverrides: BoardOverrides): AtkSequen
     });
     const after = result.nextState.players.P2.board;
     const gain = atkTempoGain(before, after);
+    const hpGain = result.damageDealt * HP_DAMAGE_VALUE;
+    const combinedGain = gain + hpGain;
     cumulativeGain += gain;
+    cumulativeCombinedGain += combinedGain;
     damageDealt += result.damageDealt;
     isGameOver = result.nextState.isGameOver;
 
@@ -160,6 +180,10 @@ export function measureAtkSequence(opponentOverrides: BoardOverrides): AtkSequen
       levelAfter: after[target][polarity],
       gain,
       cumulativeGain,
+      damageDealt: result.damageDealt,
+      hpGain,
+      combinedGain,
+      cumulativeCombinedGain,
       actionsToGuiYuan: countActionsToGuiYuan(after),
     });
 
@@ -174,6 +198,8 @@ export function measureAtkSequence(opponentOverrides: BoardOverrides): AtkSequen
     initialActionsToGuiYuan,
     finalActionsToGuiYuan: countActionsToGuiYuan(state.players.P2.board),
     totalGain: cumulativeGain,
+    totalHpGain: damageDealt * HP_DAMAGE_VALUE,
+    totalCombinedGain: cumulativeCombinedGain,
   };
 }
 
@@ -200,7 +226,11 @@ export function measureSideCurves(): AtkSideCurve[] {
     return {
       startLevel,
       gains: sequence.steps.map((step) => step.gain),
+      hpGains: sequence.steps.map((step) => step.hpGain),
+      combinedGains: sequence.steps.map((step) => step.combinedGain),
       totalGain: sequence.totalGain,
+      totalHpGain: sequence.totalHpGain,
+      totalCombinedGain: sequence.totalCombinedGain,
       hitsToCap: sequence.steps.length,
       isCapped: sequence.isCapped,
     };
@@ -278,45 +308,43 @@ function formatLevel(level: NodeLevel): string {
   return '加持 2';
 }
 
-function firstGains(sequence: AtkSequence, count: number): number[] {
-  return sequence.steps.slice(0, count).map((step) => step.gain);
+function formatGainTriple(step: AtkStep): string {
+  return `${step.gain} / ${step.hpGain} / ${step.combinedGain}`;
 }
 
 /** 把诊断结果格式化为 markdown 报告。 */
 export function formatAtkMarginalReturnReport(report: AtkMarginalReturnReport): string {
   const lines: string[] = [];
 
-  lines.push('## 【破】盘面边际收益诊断（剥离计分）');
+  lines.push('## 【破】攻击边际收益诊断（削阴 + 掉血）');
   lines.push('');
-  lines.push('> **血量版说明**：本诊断的盘面口径只覆盖「削护体让对手离归元更远」这一部分；');
-  lines.push('> 【破】打中掉血的价值不在本口径内。对手全空的盘面已无合法【破】目标，');
-  lines.push('> 连续命中在对手血量归零时停止。工具是否按血量版重新设计，见遗留问题。');
+  lines.push(
+    `> 每点掉血估值为 ${HP_DAMAGE_VALUE}，直接取自生产平衡 AI 的 \`BALANCED_WEIGHTS.hpDamage\`。`,
+  );
+  lines.push('> 对手全空的盘面已无合法【破】目标，连续命中在对手血量归零时停止。');
   lines.push('');
   lines.push('### 口径');
   lines.push('');
   lines.push(
-    '`atkTempoGain(before, after) = countActionsToGuiYuan(after) - countActionsToGuiYuan(before)`',
+    '- **削阴收益**：`atkTempoGain(before, after) = countActionsToGuiYuan(after) - countActionsToGuiYuan(before)`。阴侧 1→0 记 +1；阴侧 2→1 或打中掉血记 0。',
   );
-  lines.push('');
-  lines.push(
-    '即一次【破】使对手「还差几次行动到五行归元」增加的次数。它只读盘面等级，与计分无关：',
-  );
-  lines.push(
-    '血量版下【破】落在对手节点的阴侧（护体）：阴侧 1→0 记 +1；阴侧 2→1 记 0；阴侧已空时打中掉 1 血、盘面不变，记 0（掉血的价值不在本口径内）。',
-  );
+  lines.push(`- **掉血收益**：本次实际掉血 × ${HP_DAMAGE_VALUE}。`);
+  lines.push('- **合计**：削阴收益 + 掉血收益。这是 AI 启发式估值，不是胜率、规则得分或行动数。');
   lines.push('');
   lines.push('### 逐侧基础曲线（单节点阴阳同起始等级，隔离目标顺序）');
   lines.push('');
+  lines.push('每格依次为「削阴 / 掉血 / 合计」。');
+  lines.push('');
   lines.push(
-    '| 起始等级 | 第1次 | 第2次 | 第3次 | 第4次 | 第5次 | 第6次 | 合计 | 命中次数 | 封顶 |',
+    '| 起始等级 | 各次收益（削阴 / 掉血 / 合计） | 削阴合计 | 掉血合计 | 合计 | 命中次数 | 封顶 |',
   );
-  lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |');
+  lines.push('| --- | --- | ---: | ---: | ---: | ---: | --- |');
   for (const curve of report.sideCurves) {
-    const cells = Array.from({ length: 6 }, (_, i) => curve.gains[i] ?? '—');
+    const gains = curve.combinedGains.map(
+      (combinedGain, index) => `${curve.gains[index]} / ${curve.hpGains[index]} / ${combinedGain}`,
+    );
     lines.push(
-      `| ${formatLevel(curve.startLevel)} | ${cells.join(' | ')} | ${curve.totalGain} | ${
-        curve.hitsToCap
-      } | ${curve.isCapped ? '是' : '否'} |`,
+      `| ${formatLevel(curve.startLevel)} | ${gains.join('；')} | ${curve.totalGain} | ${curve.totalHpGain} | ${curve.totalCombinedGain} | ${curve.hitsToCap} | ${curve.isCapped ? '是' : '否'} |`,
     );
   }
   lines.push('');
@@ -327,33 +355,36 @@ export function formatAtkMarginalReturnReport(report: AtkMarginalReturnReport): 
     const seq = lowState.sequence;
     lines.push(
       `初始 \`actionsToGuiYuan\` = ${seq.initialActionsToGuiYuan}；合法命中 ${seq.steps.length} 次；` +
-        `合计打掉 ${seq.damageDealt} 血；结束还差 \`actionsToGuiYuan\` = ${seq.finalActionsToGuiYuan}；合计收益 ${seq.totalGain}。`,
+        `合计打掉 ${seq.damageDealt} 血；结束还差 \`actionsToGuiYuan\` = ${seq.finalActionsToGuiYuan}；` +
+        `削阴合计 ${seq.totalGain}；掉血合计 ${seq.totalHpGain}；合计 ${seq.totalCombinedGain}。`,
     );
     lines.push('');
     lines.push('| 第N次 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11+ |');
     lines.push(
       '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |',
     );
-    const gains = seq.steps.map((step) => step.gain);
+    const gains = seq.steps.map((step) => step.combinedGain);
     const first10 = Array.from({ length: 10 }, (_, i) => gains[i] ?? '—');
     const tail = seq.isCapped ? '0（封顶）' : seq.isGameOver ? '—（血量归零）' : '—';
-    lines.push(`| 边际收益 | ${first10.join(' | ')} | ${tail} |`);
+    lines.push(`| 合计边际收益 | ${first10.join(' | ')} | ${tail} |`);
   }
   lines.push('');
   lines.push('### 收益随阶段');
   lines.push('');
+  lines.push('前三次每格依次为「削阴 / 掉血 / 合计」。');
+  lines.push('');
   lines.push(
-    '| 阶段 | 初始还差行动 | 第1次 | 第2次 | 第3次 | 合法命中 | 合计收益 | 平均每次 | 封顶后还差行动 | 封顶 |',
+    '| 阶段 | 初始还差行动 | 第1次 | 第2次 | 第3次 | 合法命中 | 削阴合计 | 掉血合计 | 合计 | 平均每次合计 | 结束还差行动 | 封顶 |',
   );
-  lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |');
+  lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |');
   for (const phase of report.phases) {
     const seq = phase.sequence;
-    const first3 = firstGains(seq, 3);
-    const avg = seq.steps.length > 0 ? seq.totalGain / seq.steps.length : 0;
+    const first3 = seq.steps.slice(0, 3).map(formatGainTriple);
+    const avg = seq.steps.length > 0 ? seq.totalCombinedGain / seq.steps.length : 0;
     lines.push(
       `| ${phase.phase} | ${seq.initialActionsToGuiYuan} | ${first3[0] ?? '—'} | ${
         first3[1] ?? '—'
-      } | ${first3[2] ?? '—'} | ${seq.steps.length} | ${seq.totalGain} | ${avg.toFixed(
+      } | ${first3[2] ?? '—'} | ${seq.steps.length} | ${seq.totalGain} | ${seq.totalHpGain} | ${seq.totalCombinedGain} | ${avg.toFixed(
         3,
       )} | ${seq.finalActionsToGuiYuan} | ${seq.isCapped ? '是' : '否'} |`,
     );
@@ -365,13 +396,15 @@ export function formatAtkMarginalReturnReport(report: AtkMarginalReturnReport): 
     lines.push(`- 盘面：\`${formatBoard(phase.opponentBoard)}\``);
     lines.push(`- 说明：${phase.description}`);
     lines.push('');
-    lines.push('| 第N次 | 源 | 目标 | 命中侧 | 变化 | 边际收益 | 累计收益 | 还差行动 |');
-    lines.push('| ---: | --- | --- | --- | --- | ---: | ---: | ---: |');
+    lines.push(
+      '| 第N次 | 源 | 目标 | 命中侧 | 变化 | 削阴收益 | 掉血收益 | 合计 | 累计合计 | 还差行动 |',
+    );
+    lines.push('| ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |');
     for (const step of phase.sequence.steps) {
       lines.push(
         `| ${step.index} | ${step.source} | ${step.target} | ${step.polarity} | ${formatLevel(
           step.levelBefore,
-        )} → ${formatLevel(step.levelAfter)} | ${step.gain} | ${step.cumulativeGain} | ${
+        )} → ${formatLevel(step.levelAfter)} | ${step.gain} | ${step.hpGain} | ${step.combinedGain} | ${step.cumulativeCombinedGain} | ${
           step.actionsToGuiYuan
         } |`,
       );
@@ -379,7 +412,7 @@ export function formatAtkMarginalReturnReport(report: AtkMarginalReturnReport): 
     if (phase.sequence.isCapped) {
       lines.push('');
       lines.push(
-        `> 第 ${phase.sequence.steps.length + 1} 次起封顶：对手 10 侧全部虚空，已无合法【破】目标，边际收益 0。`,
+        `> 第 ${phase.sequence.steps.length + 1} 次起封顶：对手 10 侧全部虚空，已无合法【破】目标，不再产生收益。`,
       );
     }
     if (phase.sequence.isGameOver) {
